@@ -93,3 +93,14 @@ add_dependencies(spatial_query_demo rtcc_ptx)
 add_custom_command(TARGET spatial_query_demo POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_if_different ${RTCC_PTX} $<TARGET_FILE_DIR:spatial_query_demo>/rtcc.ptx
   COMMENT "Copying rtcc.ptx next to spatial_query_demo")
+
+# --- Research apps (RT-as-computation experiments) ---
+foreach(app pointloc_demo extremum_demo)
+  add_executable(${app} apps/${app}.cpp src/cuda_query.cu src/extremum_kernel.cu)
+  target_link_libraries(${app} PRIVATE rtcc CUDA::cudart)
+  set_target_properties(${app} PROPERTIES CUDA_ARCHITECTURES 89)
+  add_dependencies(${app} rtcc_ptx)
+  add_custom_command(TARGET ${app} POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${RTCC_PTX} $<TARGET_FILE_DIR:${app}>/rtcc.ptx
+    COMMENT "Copying rtcc.ptx next to ${app}")
+endforeach()

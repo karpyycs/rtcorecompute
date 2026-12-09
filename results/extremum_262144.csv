@@ -1,0 +1,4 @@
+engine,columns,rows,tris,ms_per_query,columns_per_sec,mismatches,notes
+rt_closest_hit,262144,64,33554432,2.31356,1.13308e+08,0,executeSync wall/launch incl upload+download; one launch=8192 cols
+cuda_brute_raycast,262144,64,33554432,0,0,0,skipped at scale (no launches)
+cuda_table_scan,262144,64,0,0.313459,8.36294e+08,0,kernel events; flat values array

@@ -1,0 +1,3 @@
+engine,points,tris,upload_or_submit_ms,gpu_ms,download_ms,total_ms,hit_frac,notes
+rt_core,1048576,131072,4.5246,3.89018,2.6994,13.8871,1,persistent BVH; downward ray per point; field interp host-side
+cuda_brute,1048576,131072,4.7494,1322.71,8.4438,1335.9,1,Moller-Trumbore over all triangles per ray (SMs)

@@ -1,0 +1,96 @@
+# REPORT_RESEARCH.md — RT-Core computation research rounds (on v0.5)
+
+Goal: discover the maximum useful computation extractable from RTX 4060 RT
+cores. Starting point v0.5 (engine + spatial-query app). Tags v0.1–v0.5
+preserved; this round adds two research applications, no engine redesign.
+All results below are measured; baselines are labeled with exactly what they
+compute. Literature grounding: RTIndeX (Henneberg et al., VLDB 2023 — BVH as
+database index, ray = lookup), LibRTS (Geng et al., 2025 — ray-tracing spatial
+index library), RTNN (PPoPP 2022 — neighbor search via RT cores), Aila &
+Suominen 2009 + "On Ray Reordering Techniques" (arXiv:2506.11273) for sorting.
+
+Execution accounting (applies to every experiment): BVH traversal, ray/AABB
+tests, ray/triangle intersection and closest-hit selection run in RT-core
+fixed function. SMs run raygen (load ray, call optixTrace) and package
+primId/instanceId/t/barycentrics; host does setup and interpolation/reduction
+of returned attributes. No primary computation is hidden in CUDA kernels —
+the CUDA code in these demos is an explicitly-labeled baseline.
+
+## Round A — Mesh point location + field interpolation (`apps/pointloc_demo.cpp`)
+
+Hypothesis: point-in-mesh + barycentric field interpolation is a database-style
+index operation (RTIndeX pattern) where one downward ray per point replaces
+per-point triangle search.
+
+Design: jittered-grid mesh, 131,072 triangles over [0,100]^2, per-vertex
+scalar field. RT: 1,048,576 downward rays; containing triangle + barycentrics
+from hardware; field interpolated from returned attributes.
+
+Results (`results/pointloc.csv`): RT wall 13.9 ms (GPU-event time incl. upload
+3.89 ms) vs brute-force CUDA raycast kernel **1322.7 ms** over identical
+geometry — the RT event time is ~340x smaller than the CUDA kernel time.
+All 1,048,576 points agree RT vs CUDA (max field diff 2.4e-7); CPU brute-force
+subset (1024 points) exact. RTCORE execution verified by construction (answers
+depend on traversal) and by exact agreement with two independent baselines.
+
+Honest limits: the CUDA baseline is brute-force (no BVH). A CUDA BVH point
+location would narrow the gap substantially; the measured claim is "RT-core
+traversal vs naive all-triangles scan" plus exactness.
+
+## Round B — Extremum/argmax encoded as layered geometry (`apps/extremum_demo.cpp`)
+
+Hypothesis: closest-hit selection is a hardware max-reduction. Encoding table
+values as the z-height of per-(column,row) quads, one downward ray per column
+returns max (from t) and argmax row (from primId) with all comparisons done by
+traversal hardware.
+
+Results (`results/extremum.csv`, 8192 cols x 64 rows, 1,048,576 tris):
+RT exact (0 mismatches incl. argmax row and >0.9 threshold count 8185/8185),
+53.5M cols/s wall (launch+upload+download). CUDA brute raycast over same
+geometry: 25,296 cols/s (RT is ~2100x faster). CUDA flat table-scan kernel:
+403M cols/s — **7.5x faster than RT**. When data already lives in a flat
+array, a CUDA scan beats geometry-encoded extremum; RT wins where the data
+is inherently geometric (the table IS the scene).
+
+## Round C — Extremum at scale (262,144 columns, 33.5M triangles)
+
+Same encoding at 32x columns: GAS 802 MB, build 399 ms. RT: **113.3M cols/s**
+(2.31 ms/query incl. upload+download), exact vs CPU reference and threshold
+count 261848/261848. CUDA table scan: 836M cols/s (still 7.4x RT). Brute
+raycast skipped at this scale (would be ~10^13 triangle tests). At scale the
+per-launch overhead amortizes (8k -> 262k rays/launch) and RT rate doubles vs
+Round B, confirming launch-bound small-query behavior.
+
+## Directions investigated and not pursued (with reasons)
+
+- **Multi-bit stored-geometry encoding** (value bits in barycentrics/t): the
+  query ray's own position determines bary/t, so bits placed there are
+  query-supplied, not stored — only vertex-position-encoded channels are
+  genuinely stored, and they make hit-or-miss behavior fragile. InstanceId
+  (32 bits) is the honest stored-payload channel (used implicitly by the
+  query-engine app). Not built.
+- **Nearest neighbor via directional rays**: closest-hit along a ray finds the
+  nearest point *along that direction*, not the true NN; k-direction voting is
+  approximate with weak semantics. RTNN-style exact NN needs sphere/BVH tricks
+  beyond this session's remaining budget. Not built.
+- **Graph neighborhood expansion via BVH**: no formulation found where the
+  traversal (not SM bookkeeping) performs the expansion step.
+- **Arithmetic via intersection counting** (e.g., parity): closest-hit API
+  returns first surface only; counting requires any-hit SM programs, moving
+  the computation off RT hardware. Rejected on accounting grounds.
+
+## Where the RT cores actually win (measured summary)
+
+1. **Geometric search replacing all-pairs scans**: 340x (point location) and
+   2100x (extremum vs geometric brute force) kernel-time factors, because the
+   BVH traversal is the search and it is free in fixed function.
+2. **Closest-hit extremum/argmax**: a genuine hardware reduction primitive,
+   exact at 33.5M-triangle scale (113M cols/s), losing only to flat-array scans.
+3. **Throughput primitives from earlier phases**: up to ~5e9 rays/s streaming
+   (compact24+packed8), 1.9x combined streaming pipeline, 1.43x sorted
+   incoherent launches.
+
+The fastest useful RT engine remains the v0.5 traversal engine; Rounds A/B
+show its best computational use is index/search-shaped workloads where the
+data is (or can be) geometry. Reproduce: build Release, run
+build\Release\pointloc_demo.exe and build\Release\extremum_demo.exe [cols].
