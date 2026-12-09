@@ -1,0 +1,30 @@
+Colab L4 run of colab/run_benchmark.sh - numbers transcribed verbatim from the
+console output pasted by the user (2026-12-09). No CSV was written on that run:
+rtpeak_demo appends to results/rtpeak.csv relative to CWD and did not create
+the directory (fixed in v2.5). Console output below is the record.
+
+GPU: NVIDIA L4 (Ada sm_89), 58 SMs, maxClock 2040 MHz, driver 580.82.07,
+23034 MiB, CUDA 13.0 (nvcc build cuda_13.0.r13.0).
+rtcc_test: TEST SUMMARY: 18 checks, 0 failures -> PASS.
+
+scene      config                                    tri/cand-tests/s  perSMclk  triTF@46  validation
+trisat     262144 tris, 65536 thr, loops=1, reps=3   9.05e10           0.765     4.163    PASS 0/65536
+trivial    1 tri, loops=64, reps=2                   1.094e10          0.092     0.503    PASS
+rootmiss   1 tri, loops=256, reps=2 (0 tests/ray)    0 (1.35e10 rays/s) 0.000   0.000    PASS
+boxcount   64 AABBs, 4096 thr, loops=4, reps=1       6.919e9 cand/s    0.058     0.318    BOXCOUNT counter=3145728 expected=3145728 PASS
+boxsat     1024 AABBs, 65536 thr, loops=256, reps=2  7.501e10 cand/s   0.684*    3.450    PASS (*0.684 at avg 1892 MHz)
+dmmsat     4096 base tris, L5 fmt3, loops=16         3.367e10 base/s   0.285     1.549    PASS (nominal micro 3.448e13/s NOT performed)
+clusat     1024 clusters x 85 tris (87040), loops=3  9.681e10          0.818     4.453    PASS
+
+Clocks/power during runs: avg 2040 MHz (1892 MHz boxsat), 29-54 W, 40-47 C.
+NVIDIA 592/SM/clk peak at 2040 MHz = 70.05 TFLOPS (58 SMs).
+
+Comparison vs RTX 4060 (24 SM, 2895 MHz sustained), best measured there:
+  OptiX trisat:   51.2 G/s, 0.736/SM/clk  -> L4 90.5 G/s, 0.765/SM/clk (+4% per clk)
+  OptiX clusters: 50.1 G/s, 0.721/SM/clk  -> L4 96.8 G/s, 0.818/SM/clk (+13% per clk)
+  OptiX boxes:    48.7 G/s                -> L4 75.0 G/s, 0.684/SM/clk
+  Best overall on 4060 was VK_NV clusters 60.2 G/s (0.867/SM/clk).
+Absolute throughput scales with SM count (58 vs 24) at roughly equal
+per-SM/clock delivery (~0.7-0.87 tests/clk/SM): same Ada RT pipe ceiling.
+L4 OptiX clusters at 96.8 G tests/s is the highest absolute rate measured
+on either GPU. Vulkan/DXR paths were not run (Windows-only apps).

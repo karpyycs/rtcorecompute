@@ -27,6 +27,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <string>
 #include <thread>
@@ -640,6 +641,8 @@ int main( int argc, char** argv )
                        isDMM ? "DMM;" : "-", microNominalPerS, dmmLevel, dmmFormat, clusterNote );
         char notesFull[640];
         std::snprintf( notesFull, sizeof( notesFull ), "%s; %s", notesBuf, boxNote );
+        std::error_code ec;
+        std::filesystem::create_directories( "results", ec );
         const bool fresh = !std::ifstream( "results/rtpeak.csv" ).good();
         std::ofstream csv( "results/rtpeak.csv", std::ios::app );
         if ( fresh )

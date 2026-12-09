@@ -34,6 +34,7 @@ cmake --build build --target rtpeak_demo rtcc_test -j"$(nproc)"
 BIN_DIR=build
 if [ -f build/Release/rtpeak_demo ]; then BIN_DIR=build/Release; fi
 cd "$BIN_DIR"
+mkdir -p results
 echo "=== correctness test ==="
 ./rtcc_test | tail -1
 
