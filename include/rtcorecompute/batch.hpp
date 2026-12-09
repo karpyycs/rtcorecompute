@@ -44,7 +44,8 @@ class RayEngine
     // Enqueue upload + launch on the context stream and return immediately.
     // No synchronization happens here.
     Submission submit( OptixTraversableHandle handle, const RayInput* hostRays, std::size_t count, std::uint32_t flags = 0 );
-    // Block until the submission's end event completes; destroys its events.
+    // Block until the submission's end event completes. Events are engine-owned
+    // and reused across submissions, never destroyed here.
     void wait( Submission& sub );
     // wait() + download results into hostOut (count HitResults). Uses pinned staging.
     void retrieve( Submission& sub, HitResult* hostOut );
@@ -56,7 +57,7 @@ class RayEngine
     // Packed-8B variant (flat-scene prim-only consumers; drops instanceId/bary).
     BatchStats executeSyncPacked8( OptixTraversableHandle handle, const std::vector<RayInput>& rays, std::vector<Packed8Result>& out );
     // GPU radix-sorts rays by (dir octant, origin Morton) for traversal coherence,
-    // launches, then un-permutes results on GPU. Full 32B results, per-ray identical
+    // launches with indirect indexing (results land in original order). Full 32B results, per-ray identical
     // to executeSync. Sort cost ~1.5ms/1M rays pays off after ~3 launches of a set.
     BatchStats executeSyncSorted( OptixTraversableHandle handle, const std::vector<RayInput>& rays, std::vector<HitResult>& out );
 
@@ -82,6 +83,9 @@ class RayEngine
     RTBuffer     sortKeys_, sortIdx_, sortInv_, sortTmp_, sortedRays_, sortedResults_;
     BatchStats   lastStats_{};
     bool         inFlight_ = false;
+    cudaEvent_t  startEvent_ = nullptr; // reused across submissions, created lazily
+    cudaEvent_t  endEvent_   = nullptr;
+    void         ensureEvents();
 };
 
 } // namespace rtcc

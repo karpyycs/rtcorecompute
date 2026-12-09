@@ -80,6 +80,7 @@ extern "C" __global__ void __raygen__rg()
         reinterpret_cast<rtcc::MinimalResult*>( c_params.results )[idx] = out;
         return;
     }
+    const unsigned int ridx = c_params.sortedIdx ? c_params.sortedIdx[idx] : idx;
     float3 origin, dir;
     float  tmin_ = 0.0f, tmax_ = 1e30f;
     if ( ( c_params.flags & rtcc::kFlagProceduralRays ) != 0u )
@@ -103,14 +104,14 @@ extern "C" __global__ void __raygen__rg()
     }
     else if ( ( c_params.flags & rtcc::kFlagCompactRays ) != 0u )
     {
-        const rtcc::PackedRay24 pr = reinterpret_cast<const rtcc::PackedRay24*>( c_params.rays )[idx];
+        const rtcc::PackedRay24 pr = reinterpret_cast<const rtcc::PackedRay24*>( c_params.rays )[ridx];
         origin = make_float3( pr.origin[0], pr.origin[1], pr.origin[2] );
         dir    = make_float3( pr.direction[0], pr.direction[1], pr.direction[2] );
     }
     else if ( ( c_params.flags & rtcc::kFlagStreamingCache ) != 0u )
     {
-        const float4 a = __ldcs( reinterpret_cast<const float4*>( &c_params.rays[idx] ) );
-        const float4 b = __ldcs( reinterpret_cast<const float4*>( &c_params.rays[idx] ) + 1 );
+        const float4 a = __ldcs( reinterpret_cast<const float4*>( &c_params.rays[ridx] ) );
+        const float4 b = __ldcs( reinterpret_cast<const float4*>( &c_params.rays[ridx] ) + 1 );
         origin = make_float3( a.x, a.y, a.z );
         tmin_  = a.w;
         dir    = make_float3( b.x, b.y, b.z );
@@ -118,7 +119,7 @@ extern "C" __global__ void __raygen__rg()
     }
     else
     {
-        const rtcc::RayInput r = c_params.rays[idx];
+        const rtcc::RayInput r = c_params.rays[ridx];
         origin = make_float3( r.origin[0], r.origin[1], r.origin[2] );
         dir    = make_float3( r.direction[0], r.direction[1], r.direction[2] );
         tmin_  = r.tmin;
@@ -207,9 +208,9 @@ extern "C" __global__ void __raygen__rg()
         pk.packed = ( p0 != 0u ) ? ( 0x80000000u | ( p1 & 0x7FFFFFFFu ) ) : 0u;
         pk.t      = __uint_as_float( p3 );
         if ( ( c_params.flags & rtcc::kFlagStreamingCache ) != 0u )
-            __stcs( reinterpret_cast<float2*>( c_params.results ) + idx, *reinterpret_cast<float2*>( &pk.packed ) );
+            __stcs( reinterpret_cast<float2*>( c_params.results ) + ridx, *reinterpret_cast<float2*>( &pk.packed ) );
         else
-            reinterpret_cast<rtcc::Packed8Result*>( c_params.results )[idx] = pk;
+            reinterpret_cast<rtcc::Packed8Result*>( c_params.results )[ridx] = pk;
         return;
     }
     if ( ( c_params.flags & rtcc::kFlagMinimalResults ) != 0u )
@@ -220,9 +221,9 @@ extern "C" __global__ void __raygen__rg()
         m.instanceId = p2;
         m.t          = __uint_as_float( p3 );
         if ( ( c_params.flags & rtcc::kFlagStreamingCache ) != 0u )
-            __stcs( reinterpret_cast<float4*>( c_params.results ) + idx, *reinterpret_cast<float4*>( &m.hit ) );
+            __stcs( reinterpret_cast<float4*>( c_params.results ) + ridx, *reinterpret_cast<float4*>( &m.hit ) );
         else
-            reinterpret_cast<rtcc::MinimalResult*>( c_params.results )[idx] = m;
+            reinterpret_cast<rtcc::MinimalResult*>( c_params.results )[ridx] = m;
         return;
     }
     rtcc::HitResult out{};
@@ -236,13 +237,13 @@ extern "C" __global__ void __raygen__rg()
     out.reservedF  = 0.0f;
     if ( ( c_params.flags & rtcc::kFlagStreamingCache ) != 0u )
     {
-        __stcs( reinterpret_cast<float4*>( &c_params.results[idx] ),
+        __stcs( reinterpret_cast<float4*>( &c_params.results[ridx] ),
                 make_float4( __uint_as_float( out.hit ), __uint_as_float( out.primId ), __uint_as_float( out.instanceId ), __uint_as_float( out.reserved ) ) );
-        __stcs( reinterpret_cast<float4*>( &c_params.results[idx] ) + 1,
+        __stcs( reinterpret_cast<float4*>( &c_params.results[ridx] ) + 1,
                 make_float4( out.t, out.baryU, out.baryV, out.reservedF ) );
     }
     else
-        c_params.results[idx] = out;
+        c_params.results[ridx] = out;
 }
 
 extern "C" __global__ void __miss__ms()

@@ -468,6 +468,34 @@ int main( int argc, char** argv )
             scene.buildTriangles( ctx, verts, 3, idx.data(), idx.size(), true );
             triPerRay = static_cast<long long>( N );
         }
+        else if ( sceneName == "trisatshared" )
+        {
+            // Shared-vertex combos: A_i=(0,0,z_i), B_j=(100,0,z_j), C_k=(0,100,z_k)
+            // with side^3=N triangles A_i B_j C_k. Every triangle has xy AABB
+            // [0,100]^2 and all its points satisfy x+y<=100, so miss rays
+            // (x,y in [85,95]^2) visit every leaf and miss every triangle.
+            const std::size_t N    = static_cast<std::size_t>( nTriArg );
+            const std::size_t side = static_cast<std::size_t>( std::llround( std::cbrt( static_cast<double>( N ) ) ) );
+            if ( side * side * side != N )
+                throw std::runtime_error( "trisatshared: N must be a perfect cube" );
+            std::vector<float> verts;
+            verts.reserve( 3 * side * 3 );
+            for ( std::size_t i = 0; i < side; ++i ) { const float z = -0.01f * static_cast<float>( i ); verts.insert( verts.end(), { 0.f, 0.f, z } ); }
+            for ( std::size_t j = 0; j < side; ++j ) { const float z = -0.01f * static_cast<float>( j ); verts.insert( verts.end(), { 100.f, 0.f, z } ); }
+            for ( std::size_t k = 0; k < side; ++k ) { const float z = -0.01f * static_cast<float>( k ); verts.insert( verts.end(), { 0.f, 100.f, z } ); }
+            std::vector<std::uint32_t> idx;
+            idx.reserve( N * 3 );
+            for ( std::size_t i = 0; i < side; ++i )
+                for ( std::size_t j = 0; j < side; ++j )
+                    for ( std::size_t k = 0; k < side; ++k )
+                    {
+                        idx.push_back( static_cast<std::uint32_t>( i ) );
+                        idx.push_back( static_cast<std::uint32_t>( side + j ) );
+                        idx.push_back( static_cast<std::uint32_t>( 2 * side + k ) );
+                    }
+            scene.buildTriangles( ctx, verts.data(), verts.size() / 3, idx.data(), idx.size(), true );
+            triPerRay = static_cast<long long>( N );
+        }
         else if ( sceneName == "trisatfast" )
         {
             const std::size_t N = static_cast<std::size_t>( nTriArg );

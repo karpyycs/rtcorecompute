@@ -5,11 +5,12 @@
 #include <optix.h>
 #include <rtcorecompute/types.hpp>
 
-struct LaunchParams
+struct alignas( 16 ) LaunchParams
 {
     OptixTraversableHandle handle;
     const rtcc::RayInput*  rays;
     rtcc::HitResult*       results;
     unsigned int           flags;
     unsigned int           reserved;
+    const unsigned int*    sortedIdx;
 };

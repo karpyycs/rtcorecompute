@@ -269,7 +269,16 @@ int main( int argc, char** argv )
             *static_cast<std::uint32_t*>( p ) = static_cast<std::uint32_t>( loops );
             cbvBuf->Unmap( 0, nullptr );
         }
-        ComPtr<ID3D12Resource> tsBuf = makeBuffer( 16, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ );
+        ComPtr<ID3D12Resource> tsBuf = makeBuffer( 16, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST );
+        ComPtr<ID3D12QueryHeap> tsHeap;
+        {
+            D3D12_QUERY_HEAP_DESC qhd{};
+            qhd.Type  = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
+            qhd.Count = 2;
+            hrCheck( device->CreateQueryHeap( &qhd, IID_PPV_ARGS( &tsHeap ) ), "CreateQueryHeap" );
+        }
+        std::uint64_t tsFreq = 0;
+        hrCheck( queue->GetTimestampFrequency( &tsFreq ), "GetTimestampFrequency" );
 
         // Root signature: [0] SRV t0 (TLAS), [1] UAV table u0 (output), [2] CBV b0 (loops).
         D3D12_DESCRIPTOR_RANGE uavRange{};
@@ -339,7 +348,7 @@ int main( int argc, char** argv )
         ComPtr<ID3D12PipelineState> pso;
         hrCheck( device->CreateComputePipelineState( &psoDesc, IID_PPV_ARGS( &pso ) ), "CreateComputePipelineState" );
 
-        // Timing via host fence wait (submit+wait wall), no timestamp heap.
+        // Timing via GPU timestamp queries around the timed dispatches.
         const std::uint32_t workgroups = static_cast<std::uint32_t>( threads / 256 );
         auto recordDispatches = [&]( long long count, bool timed ) {
             list->SetComputeRootSignature( rootSig.Get() );
@@ -349,8 +358,13 @@ int main( int argc, char** argv )
             ID3D12DescriptorHeap* heaps[1] = { heap.Get() };
             list->SetDescriptorHeaps( 1, heaps );
             list->SetComputeRootDescriptorTable( 1, heap->GetGPUDescriptorHandleForHeapStart() );
-            (void)timed;
+            if ( timed ) list->EndQuery( tsHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0 );
             for ( long long r = 0; r < count; ++r ) list->Dispatch( workgroups, 1, 1 );
+            if ( timed )
+            {
+                list->EndQuery( tsHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 1 );
+                list->ResolveQueryData( tsHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0, 2, tsBuf.Get(), 0 );
+            }
 
         };
         recordDispatches( 2, false );
@@ -361,12 +375,21 @@ int main( int argc, char** argv )
         std::thread samplerThread;
         if ( sampler.available ) samplerThread = std::thread( &ClockSampler::run, &sampler );
         const auto timedT0 = std::chrono::steady_clock::now();
-        recordDispatches( reps, false );
+        recordDispatches( reps, true );
         submitAndWait();
         const double totalMsHost = wallMs( timedT0 );
         if ( samplerThread.joinable() ) { sampler.stop.store( true ); samplerThread.join(); }
 
-        const double totalMs = totalMsHost;
+        double totalMs = totalMsHost; // fallback if timestamps unavailable
+        if ( tsFreq > 0 )
+        {
+            void* p = nullptr;
+            hrCheck( tsBuf->Map( 0, nullptr, &p ), "Map timestamps" );
+            const std::uint64_t t0 = static_cast<const std::uint64_t*>( p )[0];
+            const std::uint64_t t1 = static_cast<const std::uint64_t*>( p )[1];
+            tsBuf->Unmap( 0, nullptr );
+            totalMs = static_cast<double>( t1 - t0 ) * 1000.0 / static_cast<double>( tsFreq );
+        }
         const double msPerRep = totalMs / static_cast<double>( reps );
 
         // Copy output to readback (separate submission, outside timed region).
@@ -395,7 +418,7 @@ int main( int argc, char** argv )
         const double raysPerS = raysPerRep / ( msPerRep / 1000.0 );
         const double triPerS = raysPerS * static_cast<double>( nTri );
         const double avgMHz = ClockSampler::avg( sampler.smMHz );
-        const long long SMs = 24;
+        const long long SMs = [] { const char* e = std::getenv( "RTCC_SMS" ); return e ? std::atoll( e ) : 24; }(); // default RTX 4060 (AD107); set RTCC_SMS on other GPUs
         const double perSmClock = avgMHz > 0 ? triPerS / ( static_cast<double>( SMs ) * avgMHz * 1e6 ) : 0.0;
         std::printf( "timed: %.3f ms total (%.3f ms/rep) | %.4g rays/s | %.4g tri-tests/s (exact by construction)\n",
                      totalMs, msPerRep, raysPerS, triPerS );

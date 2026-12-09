@@ -471,7 +471,10 @@ int main( int argc, char** argv )
 
         // Descriptors + pipeline.
         GpuBuffer output = createBuffer( static_cast<VkDeviceSize>( threads ) * 16,
-            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false );
+        GpuBuffer readback = createBuffer( static_cast<VkDeviceSize>( threads ) * 16,
+            VK_BUFFER_USAGE_TRANSFER_DST_BIT,
             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, false );
         VkDescriptorSetLayoutBinding binds[2]{};
         binds[0].binding = 0;
@@ -634,7 +637,24 @@ int main( int argc, char** argv )
         const double totalMs = static_cast<double>( ts[1] - ts[0] ) * static_cast<double>( props.limits.timestampPeriod ) / 1e6;
         const double msPerRep = totalMs / static_cast<double>( reps );
 
-        const std::uint32_t* outData = static_cast<const std::uint32_t*>( output.mapped );
+        {
+            VkCommandBufferBeginInfo bi{};
+            bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+            bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+            vkCheck( p_vkResetCommandBuffer( cmd, 0 ), "resetReadback" );
+            vkCheck( p_vkBeginCommandBuffer( cmd, &bi ), "beginReadback" );
+            VkBufferCopy region{};
+            region.size = static_cast<VkDeviceSize>( threads ) * 16;
+            p_vkCmdCopyBuffer( cmd, output.buf, readback.buf, 1, &region );
+            vkCheck( p_vkEndCommandBuffer( cmd ), "endReadback" );
+            VkSubmitInfo si{};
+            si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+            si.commandBufferCount = 1;
+            si.pCommandBuffers = &cmd;
+            vkCheck( p_vkQueueSubmit( queue, 1, &si, VK_NULL_HANDLE ), "submitReadback" );
+            vkCheck( p_vkQueueWaitIdle( queue ), "waitReadback" );
+        }
+        const std::uint32_t* outData = static_cast<const std::uint32_t*>( readback.mapped );
         std::size_t mism = 0;
         for ( long long i = 0; i < threads; ++i )
         {
@@ -646,7 +666,7 @@ int main( int argc, char** argv )
         const double raysPerS = raysPerRep / ( msPerRep / 1000.0 );
         const double triPerS = raysPerS * static_cast<double>( nTri );
         const double avgMHz = ClockSampler::avg( sampler.smMHz );
-        const long long SMs = 24; // RTX 4060 (AD107)
+        const long long SMs = [] { const char* e = std::getenv( "RTCC_SMS" ); return e ? std::atoll( e ) : 24; }(); // default RTX 4060 (AD107); set RTCC_SMS on other GPUs
         const double perSmClock = avgMHz > 0 ? triPerS / ( static_cast<double>( SMs ) * avgMHz * 1e6 ) : 0.0;
         std::printf( "timed: %.3f ms total (%.3f ms/rep) | %.4g rays/s | %.4g tri-tests/s (exact by construction)\n",
                      totalMs, msPerRep, raysPerS, triPerS );

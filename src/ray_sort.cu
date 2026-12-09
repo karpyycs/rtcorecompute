@@ -219,7 +219,7 @@ void gpuRadixSortPairs32NoCopy( std::uint32_t* keysIn, std::uint32_t* idxIn, voi
     auto* altIdx  = reinterpret_cast<std::uint32_t*>( altKeys + n );
     void* cubTemp = reinterpret_cast<void*>( altIdx + n );
     std::size_t cubBytes = tempBytes - ( sizeof( std::uint32_t ) * 2 * n );
-    cub::DeviceRadixSort::SortPairs( cubTemp, cubBytes, keysIn, altKeys, idxIn, altIdx, n, 0, 32, stream );
+    cub::DeviceRadixSort::SortPairs( cubTemp, cubBytes, keysIn, altKeys, idxIn, altIdx, n, 0, 21, stream ); // keys are 21-bit by construction
 }
 
 std::size_t gpuRadixSortTempBytes32( int n )
@@ -227,7 +227,7 @@ std::size_t gpuRadixSortTempBytes32( int n )
     std::size_t bytes = 0;
     cub::DeviceRadixSort::SortPairs( nullptr, bytes, static_cast<const std::uint32_t*>( nullptr ),
                                      static_cast<std::uint32_t*>( nullptr ), static_cast<const std::uint32_t*>( nullptr ),
-                                     static_cast<std::uint32_t*>( nullptr ), n, 0, 32, nullptr );
+                                     static_cast<std::uint32_t*>( nullptr ), n, 0, 21, nullptr );
     return bytes + sizeof( std::uint32_t ) * 2 * n;
 }
 

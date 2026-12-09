@@ -1,6 +1,7 @@
 // query_engine.cpp — see query_engine.hpp. All intersection work is the
 // engine's OptiX built-in-triangle path; this file only moves data.
 #include "rtccquery/query_engine.hpp"
+#include <algorithm>
 #include <cmath>
 #include <cuda_runtime.h>
 #include <stdexcept>
@@ -71,12 +72,15 @@ void SpatialQueryEngine::buildScene( const std::vector<std::array<float, 3>>& ve
         int         mp  = 0;
         if ( cudaDeviceGetLimit( &cur, cudaLimitPersistingL2CacheSize ) == cudaSuccess &&
              cudaDeviceGetAttribute( &mp, cudaDevAttrMaxPersistingL2CacheSize, 0 ) == cudaSuccess && mp > 0 &&
-             cudaDeviceSetLimit( cudaLimitPersistingL2CacheSize, static_cast<std::size_t>( mp ) ) == cudaSuccess )
+             cudaDeviceSetLimit( cudaLimitPersistingL2CacheSize,
+                                 std::min( static_cast<std::size_t>( mp ), impl_->scene.gasBytes() ) ) == cudaSuccess )
         {
             cudaStreamAttrValue attr{};
+            const std::size_t gasBytes = impl_->scene.gasBytes();
+            const std::size_t carveout = std::min( static_cast<std::size_t>( mp ), gasBytes );
             attr.accessPolicyWindow.base_ptr  = const_cast<void*>( impl_->scene.gasDevicePtr() );
-            attr.accessPolicyWindow.num_bytes = impl_->scene.gasBytes();
-            attr.accessPolicyWindow.hitRatio  = 1.0f;
+            attr.accessPolicyWindow.num_bytes = gasBytes;
+            attr.accessPolicyWindow.hitRatio  = gasBytes ? std::min( 1.0f, static_cast<float>( carveout ) / static_cast<float>( gasBytes ) ) : 0.0f;
             attr.accessPolicyWindow.hitProp   = cudaAccessPropertyPersisting;
             attr.accessPolicyWindow.missProp  = cudaAccessPropertyNormal;
             if ( cudaStreamSetAttribute( impl_->ctx.stream(), cudaStreamAttributeAccessPolicyWindow, &attr ) == cudaSuccess )

@@ -137,7 +137,8 @@ struct alignas( 16 ) LaunchParams
     HitResult*      results;
     std::uint32_t   flags;
     std::uint32_t   reserved;
+    const std::uint32_t* sortedIdx; // optional indirect index for sorted launches, else nullptr
 };
-static_assert( sizeof( LaunchParams ) == 32, "LaunchParams layout" );
+static_assert( sizeof( LaunchParams ) == 48, "LaunchParams layout" ); // 40 used, tail padding from alignas(16)
 
 } // namespace rtcc
