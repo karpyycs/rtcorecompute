@@ -28,7 +28,7 @@ apps/                    benchmark and experiment programs
 benchmarks/bench.cpp     general benchmark modes
 tests/correctness_test.cpp
 scripts/                 Windows build, test and benchmark scripts
-colab/                   L4 runner script and notebook
+colab/                   L4 runner script
 results/                 measured CSV files
 third_party/optix/       OptiX 9.0 headers from NVIDIA, unmodified
 third_party/vulkan/      Vulkan headers
@@ -63,7 +63,7 @@ results.
 
 ## Build and run on the L4
 
-COLAB.md has the full instructions. The short version is:
+The short version is:
 
 ```
 git clone https://github.com/karpyycs/rtcorecompute.git
@@ -128,7 +128,7 @@ memory traffic under 1.3 percent.
 ### NVIDIA L4 results
 
 NVIDIA L4, 58 SMs, clock 2040 MHz, driver 580.82.07, CUDA 13.0. The run
-report is results/colab_l4_2026-12-09.txt. The correctness suite passed with
+report is results/l4_2026-12-09.txt. The correctness suite passed with
 18 of 18 checks.
 
 | Scene | Tests per second | Tests per SM per clock |
@@ -157,7 +157,6 @@ rates match that fact. The highest absolute rate measured on either GPU is
   failed approaches recorded next to the working ones.
 - REPORT.md, REPORT_PHASE2.md, REPORT_EXTREME.md, ARCHITECTURE.md and
   RESEARCH_NOTES.md. Earlier phases of the engine work.
-- COLAB.md. L4 setup and the fixes each L4 build failure required.
 
 ## Status
 

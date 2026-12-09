@@ -190,8 +190,8 @@ add_custom_command(TARGET spatial_query_demo POST_BUILD
 # --- RT peak saturation microbenchmark (NVML clocks) ---
 add_executable(rtpeak_demo apps/rtpeak_demo.cpp)
 target_link_libraries(rtpeak_demo PRIVATE rtcc CUDA::cudart)
-# NVML: prefer the driver runtime lib (/usr/lib64-nvidia/libnvidia-ml.so on
-# Colab) over CUDA stub libs; fall back to toolkit/system search.
+# NVML: prefer the driver runtime lib (/usr/lib64-nvidia/libnvidia-ml.so)
+# over CUDA stub libs; fall back to toolkit/system search.
 find_library(RTCC_NVML_LIB NAMES nvidia-ml libnvidia-ml.so
   PATHS /usr/lib64-nvidia ${CUDAToolkit_ROOT}/lib/x64 NO_DEFAULT_PATH)
 if(NOT RTCC_NVML_LIB)

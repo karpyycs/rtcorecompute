@@ -1,4 +1,4 @@
-Colab L4 run of colab/run_benchmark.sh - numbers transcribed verbatim from the
+L4 run of colab/run_benchmark.sh - numbers transcribed verbatim from the
 console output pasted by the user (2026-12-09). No CSV was written on that run:
 rtpeak_demo appends to results/rtpeak.csv relative to CWD and did not create
 the directory (fixed in v2.5). Console output below is the record.
