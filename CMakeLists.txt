@@ -163,6 +163,12 @@ rtcc_add_executable(rtcc_test tests/correctness_test.cpp)
 rtcc_add_executable(rtcc_bench benchmarks/bench.cpp)
 if(MSVC)
   set_source_files_properties(src/ray_sort.cu PROPERTIES COMPILE_OPTIONS "-Xcompiler=/Zc:preprocessor")
+else()
+  # GCC does not emit external copies of the extern "C" inline stub wrappers
+  # defined in optix_stubs.h (included by context.cpp); MSVC does (COMDAT).
+  # Without this, Linux links fail with undefined optix* references from
+  # TUs that only see the declarations in optix.h.
+  set_source_files_properties(src/context.cpp PROPERTIES COMPILE_OPTIONS "-fkeep-inline-functions")
 endif()
 target_link_libraries(rtcc_bench PRIVATE CUDA::cudart rtccquery)
 target_compile_definitions(rtcc_bench PRIVATE CCCL_IGNORE_MSVC_TRADITIONAL_PREPROCESSOR_WARNING)
