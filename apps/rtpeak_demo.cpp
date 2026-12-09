@@ -31,7 +31,9 @@
 #include <string>
 #include <thread>
 #include <vector>
+#ifdef _WIN32
 #include <windows.h>
+#endif
 #include <cuda_runtime.h>
 #include <nvml.h>
 #include "rtcorecompute/batch.hpp"
@@ -361,9 +363,16 @@ int main( int argc, char** argv )
             const char* satEnv = std::getenv( "RTCC_SAT" );
             if ( isBox )
             {
-                char exePath[MAX_PATH] = {};
-                GetModuleFileNameA( nullptr, exePath, MAX_PATH );
-                std::string satPath( exePath );
+                std::string satPath;
+                {
+#ifdef _WIN32
+                    char exePath[MAX_PATH] = {};
+                    GetModuleFileNameA( nullptr, exePath, MAX_PATH );
+                    satPath = exePath;
+#else
+                    satPath = argv[0] ? argv[0] : "";
+#endif
+                }
                 satPath = satPath.substr( 0, satPath.find_last_of( "\\/" ) + 1 ) + "rtcc_satcust.ptx";
                 std::printf( "module: custom-prim saturation PTX (%s, payloads=1)\n", satPath.c_str() );
                 pipe.loadModule( ctx, satPath, 1 );
@@ -371,18 +380,32 @@ int main( int argc, char** argv )
             else if ( isDMM || isCluster )
             {
                 // DMM/cluster pipelines reject optixTraverse: use the trace-only lean module.
-                char exePath[MAX_PATH] = {};
-                GetModuleFileNameA( nullptr, exePath, MAX_PATH );
-                std::string satPath( exePath );
+                std::string satPath;
+                {
+#ifdef _WIN32
+                    char exePath[MAX_PATH] = {};
+                    GetModuleFileNameA( nullptr, exePath, MAX_PATH );
+                    satPath = exePath;
+#else
+                    satPath = argv[0] ? argv[0] : "";
+#endif
+                }
                 satPath = satPath.substr( 0, satPath.find_last_of( "\\/" ) + 1 ) + "rtcc_satdmm.ptx";
                 std::printf( "module: DMM lean saturation PTX (%s, payloads=1)\n", satPath.c_str() );
                 pipe.loadModule( ctx, satPath, 1 );
             }
             else if ( satEnv && ( satEnv[0] == '1' || satEnv[0] == '2' ) )
             {
-                char exePath[MAX_PATH] = {};
-                GetModuleFileNameA( nullptr, exePath, MAX_PATH );
-                std::string satPath( exePath );
+                std::string satPath;
+                {
+#ifdef _WIN32
+                    char exePath[MAX_PATH] = {};
+                    GetModuleFileNameA( nullptr, exePath, MAX_PATH );
+                    satPath = exePath;
+#else
+                    satPath = argv[0] ? argv[0] : "";
+#endif
+                }
                 const bool onePayload = satEnv[0] == '2';
                 satPath = satPath.substr( 0, satPath.find_last_of( "\\/" ) + 1 ) + ( onePayload ? "rtcc_sat1.ptx" : "rtcc_sat.ptx" );
                 const char* mrEnv = std::getenv( "RTCC_MAXREG" );

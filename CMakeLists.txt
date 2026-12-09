@@ -153,7 +153,9 @@ endfunction()
 
 rtcc_add_executable(rtcc_test tests/correctness_test.cpp)
 rtcc_add_executable(rtcc_bench benchmarks/bench.cpp)
-set_source_files_properties(src/ray_sort.cu PROPERTIES COMPILE_OPTIONS "-Xcompiler=/Zc:preprocessor")
+if(MSVC)
+  set_source_files_properties(src/ray_sort.cu PROPERTIES COMPILE_OPTIONS "-Xcompiler=/Zc:preprocessor")
+endif()
 target_link_libraries(rtcc_bench PRIVATE CUDA::cudart rtccquery)
 target_compile_definitions(rtcc_bench PRIVATE CCCL_IGNORE_MSVC_TRADITIONAL_PREPROCESSOR_WARNING)
 set_target_properties(rtcc_bench PROPERTIES CUDA_ARCHITECTURES 89)
@@ -175,6 +177,9 @@ add_custom_command(TARGET spatial_query_demo POST_BUILD
 add_executable(rtpeak_demo apps/rtpeak_demo.cpp)
 target_link_libraries(rtpeak_demo PRIVATE rtcc CUDA::cudart)
 find_library(RTCC_NVML_LIB nvml PATHS ${CUDAToolkit_ROOT}/lib/x64 NO_DEFAULT_PATH)
+if(NOT RTCC_NVML_LIB)
+  find_library(RTCC_NVML_LIB NAMES nvidia-ml)
+endif()
 if(RTCC_NVML_LIB)
   target_link_libraries(rtpeak_demo PRIVATE ${RTCC_NVML_LIB})
 endif()
@@ -188,6 +193,7 @@ add_custom_command(TARGET rtpeak_demo POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_if_different ${RTCC_SATCUST_PTX} $<TARGET_FILE_DIR:rtpeak_demo>/rtcc_satcust.ptx
   COMMENT "Copying rtcc.ptx/rtcc_sat.ptx/rtcc_sat1.ptx/rtcc_satdmm.ptx/rtcc_satcust.ptx next to rtpeak_demo")
 
+if(WIN32) # Vulkan/DXR apps are Windows-only (dynamic loader + D3D12)
 # --- Vulkan rayQuery saturation benchmark (distinct driver path) ---
 add_executable(vkpeak_demo apps/vkpeak_demo.cpp)
 target_include_directories(vkpeak_demo PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/vulkan/include)
@@ -273,6 +279,8 @@ if(RTCC_DXC)
 else()
   message(WARNING "dxc not found: dxrpeak.dxil will not be built (dxrpeak_demo needs it at runtime)")
 endif()
+
+endif() # WIN32
 
 # --- Research apps (RT-as-computation experiments) ---
 foreach(app pointloc_demo extremum_demo nn_demo encoding_demo nn2_demo payload_demo pointpayload_demo pointfield_demo chase_demo twobounce_demo chase2_demo peelk_demo bfs_demo)
