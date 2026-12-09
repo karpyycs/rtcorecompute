@@ -61,6 +61,14 @@ RESEARCH_NOTES.md  ARCHITECTURE.md  REPORT.md
 third_party/optix/       NVIDIA OptiX 9.0 headers (vendored, unmodified)
 ```
 
+## Status (v0.2 — Phase 2 complete; see REPORT_PHASE2.md)
+
+Minimal-result mode, streams/overlap/graph verdicts (graphs: not capturable
+on OptiX 9.0.2), scene scaling, methodology audit with 3-trial repeats and
+L2/DRAM byte-counter analysis, and the `rtccquery` spatial-query library
+with a CUDA brute-force cross-check (131,072/131,072 agreement). v0.1 tag
+remains the stable baseline.
+
 ## Status (first milestone)
 
 Verified: real built-in-triangle traversal on the RTX 4060; 16/16 correctness
