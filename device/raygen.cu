@@ -21,6 +21,65 @@ extern "C" __constant__ LaunchParams c_params;
 extern "C" __global__ void __raygen__rg()
 {
     const unsigned int idx = optixGetLaunchIndex().x;
+    if ( ( c_params.flags & rtcc::kFlagSaturationLoop ) != 0u )
+    {
+        // Saturation loop: `reserved` independent traces per thread, procedural
+        // origins, no ray/result memory traffic except one 16B slot per thread.
+        // Direction (0,0,-1) from z=+10. Miss origin: x,y in [85,96) so x+y>100
+        // (outside the (0,0)-(100,0)-(0,100) saturation triangle at every z slab).
+        // Hit origin: x,y in [10,11) (inside). Accumulators depend on every
+        // payload word, so no trace can be optimized away.
+        const unsigned int loops = c_params.reserved ? c_params.reserved : 1u;
+        float ox, oy;
+        if ( ( c_params.flags & rtcc::kFlagSatHitOrigin ) != 0u )
+        {
+            ox = 10.0f + static_cast<float>( idx & 1023u ) * 0.001f;
+            oy = 10.0f + static_cast<float>( ( idx >> 10 ) & 1023u ) * 0.001f;
+        }
+        else if ( ( c_params.flags & rtcc::kFlagSatIdentOrigin ) != 0u )
+        {
+            ox = 90.5f;
+            oy = 90.5f;
+        }
+        else if ( ( c_params.flags & rtcc::kFlagSatRandomOrigin ) != 0u )
+        {
+            unsigned long long s = static_cast<unsigned long long>( idx ) * 0x9E3779B97F4A7C15ull + 0x1234567ull;
+            auto next01 = [&]() {
+                s += 0x9E3779B97F4A7C15ull;
+                unsigned long long x = s;
+                x = ( x ^ ( x >> 30 ) ) * 0xBF58476D1CE4E5B9ull;
+                x = ( x ^ ( x >> 27 ) ) * 0x94D049BB133111EBull;
+                x ^= x >> 31;
+                return static_cast<float>( x >> 40 ) * ( 1.0f / 16777216.0f );
+            };
+            ox = 85.0f + 11.0f * next01();
+            oy = 85.0f + 11.0f * next01();
+        }
+        else
+        {
+            ox = 85.0f + static_cast<float>( idx % 1024u ) * 0.01f;
+            oy = 85.0f + static_cast<float>( ( idx / 1024u ) % 1024u ) * 0.01f;
+        }
+        const float3 origin = make_float3( ox, oy, 10.0f );
+        const float3 dir    = make_float3( 0.0f, 0.0f, -1.0f );
+        unsigned int missCount = 0u;
+        unsigned int checksum  = 0u;
+        for ( unsigned int it = 0u; it < loops; ++it )
+        {
+            unsigned int p0 = 0u, p1 = rtcc::kNoId, p2 = rtcc::kNoId, p3 = 0u, p4 = 0u, p5 = 0u;
+            optixTrace( c_params.handle, origin, dir, 0.0f, 10000.0f, 0.0f, 0xFFu,
+                        OPTIX_RAY_FLAG_NONE, 0u, 0u, 0u, p0, p1, p2, p3, p4, p5 );
+            missCount += ( p0 == 0u ) ? 1u : 0u;
+            checksum += p0 * 0x9E3779B1u + ( p1 >> 3 ) + ( p3 >> 7 ) + it;
+        }
+        rtcc::MinimalResult out{};
+        out.hit        = missCount;
+        out.primId     = checksum;
+        out.instanceId = loops;
+        out.t          = 0.0f;
+        reinterpret_cast<rtcc::MinimalResult*>( c_params.results )[idx] = out;
+        return;
+    }
     float3 origin, dir;
     float  tmin_ = 0.0f, tmax_ = 1e30f;
     if ( ( c_params.flags & rtcc::kFlagProceduralRays ) != 0u )

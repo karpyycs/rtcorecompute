@@ -23,7 +23,8 @@ class RTPipeline
     RTPipeline& operator=( const RTPipeline& ) = delete;
 
     // Read PTX file and create the OptiX module (JIT happens here).
-    void loadModule( RTContext& ctx, const std::string& ptxPath );
+    // numPayloadValues must match the module's programs (default 6 = raygen.cu).
+    void loadModule( RTContext& ctx, const std::string& ptxPath, int numPayloadValues = 6, int maxRegisterCount = 0 );
     // Create program groups, pipeline, stack sizes and SBT. Requires module.
     void build( RTContext& ctx );
 
@@ -36,6 +37,8 @@ class RTPipeline
     bool   ready() const { return pipeline_ != nullptr; }
 
   private:
+    int                    numPayloadValues_ = 6;
+    int                    maxRegisterCount_ = 0;
     RTContext*             ctx_ = nullptr;
     OptixModule            module_   = nullptr;
     OptixProgramGroup      groups_[3] = { nullptr, nullptr, nullptr };

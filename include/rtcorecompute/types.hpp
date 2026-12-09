@@ -97,6 +97,26 @@ constexpr std::uint32_t kFlagReorderPost = 1u << 7;
 // Bit 1: packed-8B results (hit<<31 | primId[30:0], t). Drops instanceId and
 // barycentrics: only valid for flat-scene prim-only consumers. Checked first.
 constexpr std::uint32_t kFlagPacked8 = 1u << 1;
+// Bit 11: saturation loop - each thread traces `reserved` procedural rays
+// (fixed direction -z, origin derived from launch index) inside one launch,
+// writing only a per-thread miss count + checksum (MinimalResult slot).
+// Bit 12 selects the origin: clear = outside the saturation triangle
+// (x+y>100, misses every primitive), set = inside (hits the closest slab).
+constexpr std::uint32_t kFlagSaturationLoop = 1u << 11;
+constexpr std::uint32_t kFlagSatHitOrigin   = 1u << 12;
+// Bit 13: saturation miss-origin from a per-thread hash (incoherent lanes).
+// Bit 14: saturation miss-origin identical for every thread (fully coherent).
+constexpr std::uint32_t kFlagSatRandomOrigin = 1u << 13;
+constexpr std::uint32_t kFlagSatIdentOrigin  = 1u << 14;
+// Bit 15: saturation loop issues 4 independent traces before consuming
+// payloads (manual unroll, raygen_sat1.cu only).
+// Bit 16: saturation loop uses hit-object traversal (optixTraverse) instead
+// of payload optixTrace (raygen_sat1.cu only).
+constexpr std::uint32_t kFlagSatUnroll4    = 1u << 15;
+constexpr std::uint32_t kFlagSatHitObject  = 1u << 16;
+// Bit 17: saturation traces cull front-facing triangles (diagnostic for
+// tri-math vs fetch/traversal cost; raygen_sat1.cu only).
+constexpr std::uint32_t kFlagSatCullFront  = 1u << 17;
 // Bit 2: hit-object trace (DISABLE_CLOSESTHIT, no payload round-trip;
 // closest-hit program bound in pipeline but skipped by this path).
 constexpr std::uint32_t kFlagHitObject = 1u << 2;

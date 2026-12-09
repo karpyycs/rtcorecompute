@@ -29,13 +29,13 @@ bool fileExists( const std::string& path )
     return f.good();
 }
 
-OptixPipelineCompileOptions makeCompileOptions()
+OptixPipelineCompileOptions makeCompileOptions( int numPayloadValues = 6 )
 {
     OptixPipelineCompileOptions popts{};
     popts.usesMotionBlur                   = 0;
     popts.traversableGraphFlags            = OPTIX_TRAVERSABLE_GRAPH_FLAG_ALLOW_SINGLE_GAS |
                                              OPTIX_TRAVERSABLE_GRAPH_FLAG_ALLOW_SINGLE_LEVEL_INSTANCING;
-    popts.numPayloadValues                 = 6; // payload layout in raygen.cu
+    popts.numPayloadValues                 = static_cast<unsigned int>( numPayloadValues ); // 6 for raygen.cu, 1 for raygen_sat1.cu
     popts.numAttributeValues               = 2; // triangle barycentrics
     popts.exceptionFlags                   = OPTIX_EXCEPTION_FLAG_NONE;
     popts.pipelineLaunchParamsVariableName = "c_params";
@@ -85,10 +85,12 @@ RTPipeline::~RTPipeline()
         optixModuleDestroy( module_ );
 }
 
-void RTPipeline::loadModule( RTContext& ctx, const std::string& ptxPath )
+void RTPipeline::loadModule( RTContext& ctx, const std::string& ptxPath, int numPayloadValues, int maxRegisterCount )
 {
     const auto t0 = std::chrono::steady_clock::now();
     ctx_ = &ctx;
+    numPayloadValues_ = numPayloadValues;
+    maxRegisterCount_ = maxRegisterCount;
 
     std::ifstream in( ptxPath, std::ios::binary );
     if ( !in )
@@ -98,8 +100,8 @@ void RTPipeline::loadModule( RTContext& ctx, const std::string& ptxPath )
     const std::string ptx = ss.str();
 
     OptixModuleCompileOptions mopts{};
-    mopts.maxRegisterCount = 0;
-    OptixPipelineCompileOptions popts = makeCompileOptions();
+    mopts.maxRegisterCount = static_cast<unsigned int>( maxRegisterCount_ );
+    OptixPipelineCompileOptions popts = makeCompileOptions( numPayloadValues_ );
 
     char   log[16384];
     size_t logSize = sizeof( log );
@@ -141,7 +143,7 @@ void RTPipeline::build( RTContext& ctx )
         std::fprintf( stderr, "[optix groups] %s\n", log );
     checkOptix( r, "optixProgramGroupCreate" );
 
-    OptixPipelineCompileOptions popts = makeCompileOptions();
+    OptixPipelineCompileOptions popts = makeCompileOptions( numPayloadValues_ );
     OptixPipelineLinkOptions    lopts{};
     lopts.maxTraceDepth = 1;
 

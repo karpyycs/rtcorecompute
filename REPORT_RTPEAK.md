@@ -1,0 +1,151 @@
+// REPORT_RTPEAK.md — Extracting the RTX 4060's RT-Core peak (the "35 RT TFLOPS" goal)
+//
+// Hardware: RTX 4060 (AD107, 24 SMs), driver 580.88, CUDA 13.5, OptiX 9.0.2.
+// Code: apps/rtpeak_demo.cpp (+ device/raygen_sat.cu 6-payload lean module,
+// device/raygen_sat1.cu 1-payload lean module). Data: results/rtpeak.csv
+// (NCU profiling rows in that file are replay-distorted; rate stats below are
+// from the unprofiled runs quoted here). Engine regression: rtcc_test 18/18 PASS.
+
+## What "35 RT TFLOPS" means (definition research)
+
+NVIDIA's Ada whitepaper spec tables give RT TFLOPS per SKU. Across every SKU
+the value factorizes exactly as SMs x boost-clock x K_gen:
+
+| GPU | SMs | Boost | RT TFLOPS | K = TFLOPS/(SM*GHz) |
+|---|---|---|---|---|
+| RTX 2080 Ti (Turing) | 68 | 1635 MHz | 42.9 | 386 |
+| RTX 3090 Ti (Ampere) | 84 | 1860 MHz | 78.1 | 500 |
+| RTX 4090 (Ada) | 128 | 2520 MHz | 191 | 592 |
+| RTX 4080 (Ada) | 76 | 2505 MHz | 112.7 | 592 |
+| RTX 4060 (Ada) | 24 | 2460 MHz | 35 (spec sheets) | 592 |
+
+So the RTX 4060's "35 RT TFLOPS" = 24 SM x 592 RT-ops/SM/clock x 2460 MHz
+= 34.95 TFLOPS. It is a *unit-peak* rating (like FP32 TFLOPS = cores x 2 x
+clock), not a measured application rate. NVIDIA has never published the
+per-clock test rates or flops-per-test behind the 592. Two public anchors:
+
+- Ray-triangle rate: NVIDIA states Ada has 2x Ampere and 4x Turing
+  ray-triangle throughput (Ada whitepaper). Tom's Hardware reports Ampere at
+  up to 2 ray/triangle intersections/clock/RT-core, implying Ada = 4/clock/SM
+  and Turing = 1/clock/SM (widely reported).
+- Flops per test (algorithm counts): the Woop/Benthin/Wald watertight
+  ray-triangle test is ~40 arithmetic ops for a full test (24 transform +
+  9 edge + 2 det + 5 T) plus ~5 compares; a miss exits after transform+edge
+  tests (~33 ops). Williams et al. ray-box test is ~17 ops (12 mul/sub +
+  max/min tree). If one triangle test is counted as 46 flops, the Ada tri
+  share is 4 x 46 = 184 of the 592 ops/clock/SM, leaving 408 for box
+  traversal and other RT work (this decomposition also fits Turing
+  46+339=385 and Ampere 92+408=500 with boxing unchanged after Ampere).
+
+All conversions below are labeled by which of these assumptions they use.
+Raw delivered rates (tests/s, rays/s, clocks) are assumption-free.
+
+## Method (exact test counting)
+
+Scene `trisat`: N triangles (0,0,z_i),(100,0,z_i),(0,100,z_i) stacked in z.
+Every triangle's AABB is [0,100]x[0,100]x{z_i}; every BVH leaf/internal box
+therefore intersects a ray at (x,y in [85,96], z=10) dir (0,0,-1), while the
+ray misses every triangle (x+y>100, outside the diagonal half-triangle).
+Traversal must visit every leaf, so each ray performs exactly N hardware
+ray-triangle tests and exactly 0 hits. Validation: per-thread miss count ==
+loops for every thread in every run (all-miss), plus a hit-origin control
+(miss count 0). Rays are procedural (no ray memory traffic); each thread
+loops traces in-kernel and writes one 16 B slot (miss count + checksum that
+depends on every payload word, so no trace can be optimized away). Timing:
+CUDA events over back-to-back launches; SM clock sampled by NVML throughout
+(sustained 2895 MHz in all saturation runs - above the 2460 MHz spec boost).
+
+Controls: `rootmiss` (ray misses root box: 0 tri tests/ray) and `trivial`
+(1 tri test/ray) measure pure trace-issue rate.
+
+## Results (delivered rates, assumption-free)
+
+Best configuration: lean 1-payload saturation module (RTCC_SAT=2), trisat
+N=262144, 65536 threads, loops=1, reps=3. Three independent processes:
+
+| Trial | tri-tests/s | rays/s | avg SM clock | tests/SM/clock |
+|---|---|---|---|---|
+| 1 | 5.116e10 | 1.952e5 | 2895 MHz | 0.736 |
+| 2 | 5.064e10 | 1.932e5 | 2895 MHz | 0.729 |
+| 3 | 5.166e10 | 1.971e5 | 2895 MHz | 0.743 |
+
+Median: 51.2 G tri-tests/s sustained = 0.736 tests/SM/clock (1.36 clocks per
+test aggregate per SM), all-miss validated, spread +/-1%.
+
+Controls (lean module): rootmiss 7.52 G rays/s, trivial 7.50 G rays/s -
+short-ray trace rate ~2x the full engine module (3.84 G/s) and ~1.5x the
+v1.2 streaming best (4.96 G/s compact24+packed8 from memory).
+
+Lean-module effect (same scene, full engine raygen vs lean): full module
+255 registers/thread delivers 26-30 G tri-tests/s; lean modules at
+107-112 registers deliver 45-51 G/s (1.7x). 1-payload vs 6-payload lean:
+neutral (+1.5%). Register caps (32/48/64 via maxRegisterCount): neutral.
+
+## Saturation evidence (the RT pipe is the bottleneck)
+
+Nsight Compute on the lean kernel (optixLaunch; replay distorts absolute
+time, stall structure is the evidence): registers 107/thread, warps active
+29%, SM issue_active 0.02%, DRAM 1.1%, L1 0.6%, L2 1.3% of peak;
+warp stalls: MIO-throttle 56% + long-scoreboard 23% (everything else ~0).
+The SMs are starved waiting on the RT/MIO path; memory systems are idle.
+Per-test cost is therefore RT-unit fetch/traversal bound, confirmed by
+neutral variants (each at N=16384, lean module, vs 45-46 G/s baseline):
+
+- coherence: identical origins 27.3 G/s (full module), random origins
+  27.0 G/s, grid origins 45.5 G/s (lean) - no effect
+- indexed identical triangles: 41.5 G/s (lean) - no gain from tiny vertex fetch
+- PREFER_FAST_TRACE build: 46.1 G/s - neutral
+- instanced single triangle x16384: 4.8 G/s (full module) - IAS overhead per test is 5x worse
+- front-face culling ray flag: 43.6 G/s - neutral (tri math after facing is not the cost)
+- 4 traces in flight/thread (manual unroll): neutral; hit-object traversal: neutral
+- N from 1024 to 262144, threads/loops varied: rate constant 43-51 G/s
+- locked clocks (nvidia-smi -lgc 3105): sustained clock stays 2895 MHz
+
+## Accounting: how the delivered rate maps to "RT TFLOPS"
+
+1. Exact-count tri rate (assumption-free): 51.2 G tri-tests/s at 2895 MHz.
+2. Tri-only flops at 46 flops/test (Woop-scale count): 2.35 TFLOPS.
+   Plus box tests: GAS for N=262144 is 9.63 MB; at 32 B/node that is ~1.15
+   nodes/tri, so ~1.15 box tests per tri test in this full traversal =>
+   ~59 G box tests/s (estimate, node size assumed) x 17 flops = ~1.0 TFLOPS.
+   Per-test-flop total: ~3.4 TFLOPS.
+3. NVIDIA-spec normalization: spec peak at the sustained 2895 MHz clock is
+   24 x 592 x 2.895 GHz = 41.13 TFLOPS (34.95 at the 2460 MHz rating clock).
+   Delivered tri rate is 0.736 of the nominal 4/clock/SM tri peak (18.4%),
+   so on a same-fraction basis for both engines the extracted equivalent is
+   0.184 x 41.13 = 7.6 TFLOPS. This assumes NVIDIA's reference mix; it is
+   NOT a claim that the units hit their internal per-clock test peaks.
+
+## Conclusion
+
+The maximum throughput extractable through OptiX with memory-resident BVHs
+on this RTX 4060 is ~51 G hardware ray-triangle tests/s sustained (plus a
+comparable number of box tests), with the RT pipeline saturated and SMs
+starved, at 2895 MHz - 18% above the clock behind the 35 TFLOPS rating.
+Reaching the literal unit-peak mix behind "35 RT TFLOPS" would require
+4 tri-tests/clock/SM (236 G tests/s at spec clock) sustained through the
+BVH fetch/traversal path; every measured variant (leaf structure, indexing,
+coherence, culling, occupancy, payload width, traversal API) leaves the
+delivered rate at 0.62-0.74 tests/clock/SM, i.e. the binding constraint is
+per-test node/triangle fetch and traversal-state handling inside the RT
+unit, not SM issue, memory bandwidth, or triangle arithmetic.
+
+One unexplored hardware path could in principle feed the triangle engine
+without per-triangle BVH fetches: displacement micro-meshes (OptiX 9.0
+OptixBuildInputDisplacementMicromap; max 1024 micro-tris per base triangle,
+formats in optix_types.h). It was not pursued here: the displacement-block
+encoding is undocumented in the local headers, GeForce support via the
+9.0.2 driver is unverified, and exact micro-test counting per ray is not
+provable by construction (the engine may traverse the micro-mesh
+hierarchically), so any rate claim would rest on modeling rather than
+counting. That is the recommended next spike if literal unit-peak
+extraction is required.
+
+## Reproduce
+
+    cmake --build build --config Release --target rtpeak_demo
+    $env:RTCC_SAT='2'   # lean 1-payload saturation module
+    .\build\Release\rtpeak_demo.exe trisat 262144 65536 1 3
+    .\build\Release\rtpeak_demo.exe trivial 0 65536 64 2
+    .\build\Release\rtpeak_demo.exe rootmiss 0 65536 256 2
+    .\build\Release\rtpeak_demo.exe hitcheck 1024 65536 4 1   # validation control
