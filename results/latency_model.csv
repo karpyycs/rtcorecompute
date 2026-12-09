@@ -1,0 +1,6 @@
+workload,intercept_us,slope_ns_per_ray,flat_region_mean_us_batch_le_4096,batches_used
+coherent_hit,13.62,0.3566,23.91,4
+coherent_miss,-35.14,0.3345,29.76,4
+incoherent_hit,-1.31,0.4143,23.24,4
+incoherent_random,53.37,0.3112,24.11,4
+mixed,-14.28,0.3879,24.49,4

@@ -1,0 +1,48 @@
+=== RTCoreCompute Phase-2 CSV audit ===
+files under C:\Users\Administrator\RTCoreCompute
+[main] rays.csv rows=55 derived/hitfrac errors=0
+  IMPLIED-TRAFFIC>DRAMpeak main coherent_miss batch=262144: 334 GB/s at 5.22e+09 rays/s (needs L2 reuse)
+[trial1] rays.csv rows=55 derived/hitfrac errors=0
+  IMPLIED-TRAFFIC>DRAMpeak trial1 coherent_miss batch=262144: 339 GB/s at 5.3e+09 rays/s (needs L2 reuse)
+[trial2] rays.csv rows=55 derived/hitfrac errors=0
+[trial3] rays.csv rows=55 derived/hitfrac errors=0
+  IMPLIED-TRAFFIC>DRAMpeak trial3 coherent_miss batch=262144: 326 GB/s at 5.09e+09 rays/s (needs L2 reuse)
+
+=== 3-trial rays statistics (rays/sec) ===
+  coherent_hit       batch=  262144 mean=2.071e+09 cv=17.4% range=[1.631e+09,2.516e+09]
+  coherent_hit       batch= 1048576 mean=2.494e+09 cv=6.0% range=[2.341e+09,2.697e+09]
+  coherent_hit       batch= 4194304 mean=2.649e+09 cv=3.1% range=[2.571e+09,2.763e+09]
+  coherent_miss      batch=  262144 mean=4.704e+09 cv=14.9% range=[3.721e+09,5.302e+09]
+  coherent_miss      batch= 1048576 mean=3.767e+09 cv=0.5% range=[3.747e+09,3.789e+09]
+  coherent_miss      batch= 4194304 mean=3.528e+09 cv=0.7% range=[3.508e+09,3.564e+09]
+  incoherent_hit     batch=  262144 mean=2.144e+09 cv=7.4% range=[1.974e+09,2.357e+09]
+  incoherent_hit     batch= 1048576 mean=2.308e+09 cv=5.2% range=[2.218e+09,2.478e+09]
+  incoherent_hit     batch= 4194304 mean=2.594e+09 cv=2.6% range=[2.499e+09,2.644e+09]
+  incoherent_random  batch=  262144 mean=2.749e+09 cv=7.0% range=[2.476e+09,2.897e+09]
+  incoherent_random  batch= 1048576 mean=2.986e+09 cv=0.7% range=[2.958e+09,3.01e+09]
+  incoherent_random  batch= 4194304 mean=3.04e+09 cv=3.2% range=[2.904e+09,3.11e+09]
+  mixed              batch=  262144 mean=2.875e+09 cv=0.3% range=[2.866e+09,2.885e+09]
+  mixed              batch= 1048576 mean=2.939e+09 cv=0.5% range=[2.922e+09,2.956e+09]
+  mixed              batch= 4194304 mean=2.815e+09 cv=2.2% range=[2.727e+09,2.863e+09]
+
+=== latency model: gpu_ms = intercept_us + slope_ns_per_ray * batch (fit batch>=65536, main rays.csv) ===
+  coherent_hit       intercept=   13.62 us  slope=  0.357 ns/ray  flat(batch<=4096) mean=23.9 us
+  coherent_miss      intercept=  -35.14 us  slope=  0.335 ns/ray  flat(batch<=4096) mean=29.8 us
+  incoherent_hit     intercept=   -1.31 us  slope=  0.414 ns/ray  flat(batch<=4096) mean=23.2 us
+  incoherent_random  intercept=   53.37 us  slope=  0.311 ns/ray  flat(batch<=4096) mean=24.1 us
+  mixed              intercept=  -14.28 us  slope=  0.388 ns/ray  flat(batch<=4096) mean=24.5 us
+
+=== launch trials: submit_only us/launch, mean over batches 1..4096 per trial ===
+  trial1 submit_only  mean=22.76 us range=[18.14,30.66]
+  trial1 launch_sync  mean=30.72 us range=[28.20,34.38]
+  trial2 submit_only  mean=23.13 us range=[18.53,27.42]
+  trial2 launch_sync  mean=29.69 us range=[28.01,31.54]
+  trial3 submit_only  mean=24.93 us range=[16.73,36.25]
+  trial3 launch_sync  mean=29.89 us range=[27.87,32.26]
+
+=== other CSV sanity ===
+  scene_scale.csv rows=14 hit_frac in range OK
+  rays_min.csv rows=12 minimal-vs-full mismatches total=0 (rows with mismatches: 0)
+  scene.csv raw GAS bytes monotonic in triangles: True (11 sizes)
+  overlap.csv modes: [('sequential_1stream', '26.141'), ('doublebuf_2stream', '17.779')]
+  graph.csv (Global capture): [('direct', 'ok'), ('graph_replay', 'launch_during_capture_failed')]

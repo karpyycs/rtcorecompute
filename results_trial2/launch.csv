@@ -1,0 +1,19 @@
+mode,batch,reps,us_per_launch,notes
+submit_only,1,2000,27.417,host wall per optixLaunch (+params upload), enqueued
+launch_sync,1,300,29.690,single-triangle scene; sync after every launch
+launch_sync_download,1,100,32.602,downloadSync includes implicit sync
+submit_only,32,2000,23.717,host wall per optixLaunch (+params upload), enqueued
+launch_sync,32,300,30.289,single-triangle scene; sync after every launch
+launch_sync_download,32,100,27.697,downloadSync includes implicit sync
+submit_only,128,2000,21.024,host wall per optixLaunch (+params upload), enqueued
+launch_sync,128,200,31.537,single-triangle scene; sync after every launch
+launch_sync_download,128,100,29.319,downloadSync includes implicit sync
+submit_only,512,2000,24.747,host wall per optixLaunch (+params upload), enqueued
+launch_sync,512,200,29.861,single-triangle scene; sync after every launch
+launch_sync_download,512,100,29.845,downloadSync includes implicit sync
+submit_only,1024,2000,23.350,host wall per optixLaunch (+params upload), enqueued
+launch_sync,1024,200,28.742,single-triangle scene; sync after every launch
+launch_sync_download,1024,100,80.572,downloadSync includes implicit sync
+submit_only,4096,2000,18.527,host wall per optixLaunch (+params upload), enqueued
+launch_sync,4096,200,28.008,single-triangle scene; sync after every launch
+launch_sync_download,4096,100,38.832,downloadSync includes implicit sync
