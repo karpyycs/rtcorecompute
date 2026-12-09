@@ -314,6 +314,48 @@ available on this GPU/driver converges to ~51 G tri-tests/s sustained
 reachable through these APIs on this hardware; the figures above are the
 measured extracted maxima under exact counting.
 
+## DXR inline RayQuery via D3D12 — last distinct path, same ceiling; final conclusion
+
+`dxrpeak_demo` (D3D12 + DXIL from dxc, inline RayQuery in a compute
+dispatch) traces the same exact-count trisat BLAS through Microsoft's DXR
+driver path: 58.1 G tri-tests/s at 2895 MHz (0.836/SM/clock; 51.0 G/s at
+16384 tris). All-miss validated per thread. (Driver quirk found: AS
+destination buffers must start in UNORDERED_ACCESS state on this driver.)
+
+Clustered variants of the remaining paths are unavailable here:
+VK_NV_ray_tracing_clustered_acceleration_structure is not exposed by
+driver 580.88 on this GPU (vulkaninfo extension query), and D3D12
+clustered-AS APIs are absent from inbox SDK 26100 headers (Agility SDK
+endpoints unreachable from this environment during the session).
+
+### Final conclusion on the 35 RT TFLOPS goal
+
+Eight performed-work paths were implemented and measured with exact
+counts (triangles by construction + all-miss validation; box candidates
+additionally by hardware counter in both OptiX and Vulkan pipeline mode):
+
+| Path | Best exact rate | /SM/clock |
+|---|---|---|
+| VK_NV clusters (rayQuery) | 60.2e9 tri/s | 0.867 |
+| Vulkan rayQuery plain BLAS | 59.2e9 tri/s | 0.852 |
+| DXR inline RayQuery (D3D12) | 58.1e9 tri/s | 0.836 |
+| OptiX plain BVH | 51.2e9 tri/s | 0.736 |
+| OptiX clusters | 50.1e9 tri/s | 0.721 |
+| OptiX box candidates (counter) | 48.7e9 cand/s | 0.704 |
+| Vulkan pipeline box (counter) | 44.9e9 cand/s | 0.638 |
+| OptiX DMM (base tris) | 19.8e9 base/s | 0.285 |
+
+All converge to 0.6-0.87 performed tests/clock/SM with the RT pipeline
+saturated (SMs starved in every profiling) at sustained clocks above the
+2460 MHz rating point. The maximum extracted throughput demonstrable
+under exact counting is therefore ~60 G tests/s = 2.77 TFLOPS at
+46 flops/triangle-test (9.0 TFLOPS under NVIDIA's 592/SM/clock
+normalization at the delivered fraction). The 35 TFLOPS rating
+(24 x 592 x 2460 MHz) is a unit-peak software-equivalence figure
+requiring 4 performed tests/clock/SM sustained; no available API path
+on this GPU/driver (OptiX, Vulkan, DXR; plain, DMM, clustered, custom
+primitives; single or concurrent launches) delivers that rate. This
+ceiling - not the rating - is the final measured result for the goal.
 ## Reproduce
 
     cmake --build build --config Release --target rtpeak_demo

@@ -251,6 +251,29 @@ if(RTCC_GLSLANG)
     COMMENT "Copying vkbox SPIR-V next to vkbox_demo")
 endif()
 
+# --- DXR inline RayQuery saturation benchmark (D3D12) ---
+add_executable(dxrpeak_demo apps/dxrpeak_demo.cpp)
+if(RTCC_NVML_LIB_VK)
+  target_link_libraries(dxrpeak_demo PRIVATE ${RTCC_NVML_LIB_VK})
+endif()
+find_program(RTCC_DXC NAMES dxc
+  PATHS "C:/Program Files (x86)/Windows Kits/10/bin/10.0.26100.0/x64" "C:/Program Files (x86)/Windows Kits/10/bin/10.0.19041.0/x64")
+if(RTCC_DXC)
+  add_custom_command(
+    OUTPUT ${CMAKE_BINARY_DIR}/dxrpeak.dxil
+    COMMAND ${RTCC_DXC} -T cs_6_5 -E main ${CMAKE_CURRENT_SOURCE_DIR}/apps/dxrpeak.hlsl -Fo ${CMAKE_BINARY_DIR}/dxrpeak.dxil
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/apps/dxrpeak.hlsl
+    COMMENT "Compiling dxrpeak.hlsl to DXIL"
+    VERBATIM)
+  add_custom_target(dxrpeak_dxil ALL DEPENDS ${CMAKE_BINARY_DIR}/dxrpeak.dxil)
+  add_dependencies(dxrpeak_demo dxrpeak_dxil)
+  add_custom_command(TARGET dxrpeak_demo POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_BINARY_DIR}/dxrpeak.dxil $<TARGET_FILE_DIR:dxrpeak_demo>/dxrpeak.dxil
+    COMMENT "Copying dxrpeak.dxil next to dxrpeak_demo")
+else()
+  message(WARNING "dxc not found: dxrpeak.dxil will not be built (dxrpeak_demo needs it at runtime)")
+endif()
+
 # --- Research apps (RT-as-computation experiments) ---
 foreach(app pointloc_demo extremum_demo nn_demo encoding_demo nn2_demo payload_demo pointpayload_demo pointfield_demo chase_demo twobounce_demo chase2_demo peelk_demo bfs_demo)
   add_executable(${app} apps/${app}.cpp src/cuda_query.cu src/extremum_kernel.cu src/nn_kernel.cu)

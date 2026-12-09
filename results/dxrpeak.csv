@@ -1,0 +1,6 @@
+scene,nTri,threads,loops,reps,totalMs,msPerRep,raysPerS,triTestsPerS,avgSmMHz,triPerSmClock,triTF_at46flops,mismatches,notes
+dxr_trisat_inline,64,4096,4,1,0.315,0.315,5.20127e+07,3.32881e+09,2460,0.0563823,0.153125,0,D3D12 DXR inline RayQuery BLAS trisat; timestamps; NVML clock
+dxr_trisat_inline,262144,65536,1,2,591.331,295.665,221656,5.81058e+10,2895,0.836295,2.67287,0,D3D12 DXR inline RayQuery BLAS trisat; timestamps; NVML clock
+dxr_trisat_inline,16384,65536,8,2,337.292,168.646,3.1088e+06,5.09346e+10,2895,0.733084,2.34299,0,D3D12 DXR inline RayQuery BLAS trisat; timestamps; NVML clock
+dxr_trisat_inline,1024,65536,256,2,672.498,336.249,4.98952e+07,5.10927e+10,2895,0.735358,2.35026,0,D3D12 DXR inline RayQuery BLAS trisat; timestamps; NVML clock
+dxr_trisat_inline,262144,65536,1,1,302.529,302.529,216627,5.67874e+10,2873.25,0.823507,2.61222,0,D3D12 DXR inline RayQuery BLAS trisat; timestamps; NVML clock
