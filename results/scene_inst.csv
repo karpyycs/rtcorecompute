@@ -1,0 +1,10 @@
+mode,triangles,instances,build_wall_ms,accel_gpu_ms,gas_bytes,ias_bytes,geometry_bytes,compact,notes
+ias,1,1,3.370,3.102,896,1920,116,1,single-tri instances
+ias,1,4,0.279,0.129,896,2048,356,1,single-tri instances
+ias,1,16,0.293,0.145,896,3072,1316,1,single-tri instances
+ias,1,64,0.290,0.154,896,10880,5156,1,single-tri instances
+ias,1,256,0.318,0.177,896,43136,20516,1,single-tri instances
+ias,1,1024,0.387,0.216,896,167808,81956,1,single-tri instances
+ias,1,4096,0.495,0.217,896,696448,327716,1,single-tri instances
+ias,1,16384,1.722,0.265,896,2732160,1310756,1,single-tri instances
+ias,1,65536,3.874,0.585,896,10956928,5242916,1,single-tri instances

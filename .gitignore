@@ -1,0 +1,10 @@
+build/
+results/logs/
+*.nsys-rep
+*.sqlite
+test_out*.txt
+test_err*.txt
+probe_*.txt
+bench_*.err
+results/ncu_big.txt
+__pycache__/

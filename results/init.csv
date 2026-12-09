@@ -1,0 +1,8 @@
+kind,cycle,cuda_init_ms,optix_init_ms,device_ctx_ms,module_load_ms,pipeline_build_ms,detail_ms,notes
+context_cycle,0,79.453,2.472,80.135,0.397,12.688,0,cycle0 may include cold JIT disk cache
+context_cycle,1,0.006,0.134,45.282,0.209,11.452,0,cycle0 may include cold JIT disk cache
+context_cycle,2,0.006,0.134,43.985,0.261,12.142,0,cycle0 may include cold JIT disk cache
+context_cycle,3,0.007,0.129,45.915,0.220,11.409,0,cycle0 may include cold JIT disk cache
+context_cycle,4,0.006,0.146,42.133,0.217,11.524,0,cycle0 may include cold JIT disk cache
+alloc_first,0,0,0,0,0,0,0.139,cudaMalloc 64MiB
+alloc_pinned_first,0,0,0,0,0,0,7.434,cudaMallocHost 64MiB

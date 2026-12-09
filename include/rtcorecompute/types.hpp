@@ -1,0 +1,65 @@
+// types.hpp — shared host/device data layouts for RTCoreCompute.
+// These structs are the ONLY contract between host submission code and the
+// OptiX device programs. Keep them free of OptiX types.
+#pragma once
+#include <cstdint>
+
+namespace rtcc
+{
+
+// One ray to trace. `direction` need not be normalized; t values are in units
+// of the direction parameter (hit point = origin + t * direction), matching
+// OptiX semantics. Kept 32-byte aligned for coalesced device loads.
+struct alignas( 32 ) RayInput
+{
+    float origin[3];
+    float tmin;
+    float direction[3];
+    float tmax;
+
+    static RayInput make( float ox, float oy, float oz, float dx, float dy, float dz, float tmin_, float tmax_ )
+    {
+        RayInput r{};
+        r.origin[0] = ox; r.origin[1] = oy; r.origin[2] = oz;
+        r.direction[0] = dx; r.direction[1] = dy; r.direction[2] = dz;
+        r.tmin = tmin_; r.tmax = tmax_;
+        return r;
+    }
+};
+static_assert( sizeof( RayInput ) == 32, "RayInput layout" );
+
+// One ray result, written by the ray-generation program from payload values
+// produced by the miss/closest-hit programs (fixed-function intersection in
+// RT hardware; packaging on SMs). On miss: hit=0, primId/instanceId=0xFFFFFFFF,
+// t=-1. baryU/baryV are the hit triangle barycentric coordinates (weights of
+// vertex 1 and vertex 2; hit = v0 + u*(v1-v0) + v*(v2-v0)).
+struct alignas( 32 ) HitResult
+{
+    std::uint32_t hit;        // 1 = hit, 0 = miss
+    std::uint32_t primId;     // optixGetPrimitiveIndex()
+    std::uint32_t instanceId; // optixGetInstanceId()
+    std::uint32_t reserved;
+    float         t;          // optixGetRayTmax() at closest hit
+    float         baryU;
+    float         baryV;
+    float         reservedF;
+};
+static_assert( sizeof( HitResult ) == 32, "HitResult layout" );
+
+constexpr std::uint32_t kNoId = 0xFFFFFFFFu;
+
+// Launch parameters. Layout-neutral twin of device/params.hpp LaunchParams:
+// `handle` is OptixTraversableHandle (a 64-bit device pointer value) on both
+// sides. `flags` is reserved for termination-mode experiments (v1: ignored,
+// raygen always traces with OPTIX_RAY_FLAG_NONE = true closest hit).
+struct alignas( 16 ) LaunchParams
+{
+    std::uint64_t   handle;
+    const RayInput* rays;
+    HitResult*      results;
+    std::uint32_t   flags;
+    std::uint32_t   reserved;
+};
+static_assert( sizeof( LaunchParams ) == 32, "LaunchParams layout" );
+
+} // namespace rtcc

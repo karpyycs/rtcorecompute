@@ -1,0 +1,77 @@
+// scene.hpp — acceleration-structure scenes.
+//
+// A scene is always GAS -> IAS (a single identity instance for flat triangle
+// meshes), so `handle()` is uniform and instanceId is meaningful (0 for flat
+// scenes; the spec id for instanced scenes). Geometry/instance buffers stay
+// alive inside the scene object for as long as the handle is used — the GAS
+// references the vertex buffer during traversal.
+//
+// Compaction is on by default: builds emit OPTIX_PROPERTY_TYPE_COMPACTED_SIZE,
+// then optixAccelCompact replaces the storage when smaller. Build wall time
+// (including host->device upload and a confirming stream sync) is recorded.
+#pragma once
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+#include <optix.h>
+#include "rtcorecompute/buffer.hpp"
+#include "rtcorecompute/context.hpp"
+
+namespace rtcc
+{
+
+struct InstanceSpec
+{
+    float         translation[3] = { 0.0f, 0.0f, 0.0f };
+    std::uint32_t id             = 0;
+};
+
+class RTScene
+{
+  public:
+    RTScene() = default;
+    ~RTScene() = default;
+    RTScene( const RTScene& )            = delete;
+    RTScene& operator=( const RTScene& ) = delete;
+    RTScene( RTScene&& )                 = delete;
+    RTScene& operator=( RTScene&& )      = delete;
+
+    // Flat triangle mesh. vertsXYZ: nVerts*3 floats. indices may be nullptr
+    // (non-indexed triangle soup, nVerts divisible by 3).
+    void buildTriangles( RTContext& ctx, const float* vertsXYZ, std::size_t nVerts,
+                         const std::uint32_t* indices, std::size_t nIndices, bool compact = true );
+
+    // One triangle (9 floats) replicated as instances at spec translations
+    // with spec.id as OptixInstance.instanceId.
+    void buildInstances( RTContext& ctx, const float* singleTriVertsXYZ,
+                         const std::vector<InstanceSpec>& specs, bool compact = true );
+
+    OptixTraversableHandle handle() const { return handle_; }
+    std::size_t            gasBytes() const { return gasBytes_; }
+    std::size_t            iasBytes() const { return iasBytes_; }
+    std::size_t            geometryBytes() const { return vertexBuf_.capacity() + indexBuf_.capacity() + instanceBuf_.capacity(); }
+    std::size_t            triangleCount() const { return triCount_; }
+    std::size_t            instanceCount() const { return instCount_; }
+    double                 buildMs() const { return buildMs_; }       // wall incl. upload+sync
+    double                 accelBuildMs() const { return accelMs_; }  // GPU-event time in optixAccelBuild calls
+    bool                   valid() const { return handle_ != 0; }
+
+  private:
+    void buildGas( RTContext& ctx, bool compact );
+    void buildIas( RTContext& ctx, bool compact );
+
+    RTBuffer vertexBuf_, indexBuf_, gasBuf_, iasBuf_, instanceBuf_;
+
+    OptixTraversableHandle gasHandle_ = 0;
+    OptixTraversableHandle handle_    = 0;
+    std::size_t            gasBytes_  = 0;
+    std::size_t            iasBytes_  = 0;
+    std::size_t            triCount_  = 0;
+    std::size_t            instCount_ = 0;
+    std::size_t            vertCount_ = 0;
+    std::size_t            idxCount_  = 0; // 0 = non-indexed
+    double                 buildMs_   = 0.0;
+    double                 accelMs_   = 0.0;
+};
+
+} // namespace rtcc

@@ -1,0 +1,76 @@
+// batch.hpp — the batch execution engine.
+// One submission = one optixLaunch over a whole ray buffer. Submission is
+// asynchronous; completion and result retrieval are explicit separate calls.
+// v1 contract: a single in-flight submission at a time on the context stream.
+#pragma once
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+#include <cuda_runtime.h>
+#include <optix.h>
+#include "rtcorecompute/buffer.hpp"
+#include "rtcorecompute/context.hpp"
+#include "rtcorecompute/pipeline.hpp"
+#include "rtcorecompute/types.hpp"
+
+namespace rtcc
+{
+
+struct BatchStats
+{
+    double      submitMs   = 0.0; // host wall: submit() until optixLaunch enqueued
+    double      gpuMs      = 0.0; // CUDA-event time on stream (upload+launch)
+    double      downloadMs = 0.0; // host wall: result download (+ staging copy)
+    double      totalMs    = 0.0; // host wall end-to-end for executeSync()
+    std::size_t rays       = 0;
+};
+
+class RayEngine
+{
+  public:
+    RayEngine( RTContext& ctx, RTPipeline& pipeline );
+    ~RayEngine();
+    RayEngine( const RayEngine& )            = delete;
+    RayEngine& operator=( const RayEngine& ) = delete;
+
+    struct Submission
+    {
+        cudaEvent_t startEvent = nullptr;
+        cudaEvent_t endEvent   = nullptr;
+        std::size_t count      = 0;
+        bool        active     = false;
+    };
+
+    // Enqueue upload + launch on the context stream and return immediately.
+    // No synchronization happens here.
+    Submission submit( OptixTraversableHandle handle, const RayInput* hostRays, std::size_t count );
+    // Block until the submission's end event completes; destroys its events.
+    void wait( Submission& sub );
+    // wait() + download results into hostOut (count HitResults). Uses pinned staging.
+    void retrieve( Submission& sub, HitResult* hostOut );
+
+    // Convenience: submit+wait+download with full timing breakdown.
+    BatchStats executeSync( OptixTraversableHandle handle, const std::vector<RayInput>& rays, std::vector<HitResult>& out );
+
+    // Device-resident fast path (benchmarks): explicit buffer management.
+    void        ensureRayCapacity( std::size_t rays );
+    RayInput*   rayDevicePtr() { return rays_.dataAs<RayInput>(); }
+    HitResult*  resultDevicePtr() { return results_.dataAs<HitResult>(); }
+    void        uploadRaysAsync( const RayInput* hostRays, std::size_t count, cudaStream_t stream );
+    void        launchBatch( OptixTraversableHandle handle, std::size_t count, cudaStream_t stream );
+    void        downloadResultsSync( HitResult* hostOut, std::size_t count );
+
+    const BatchStats& lastStats() const { return lastStats_; }
+    RTContext&        context() { return ctx_; }
+
+  private:
+    RTContext&   ctx_;
+    RTPipeline&  pipeline_;
+    RTBuffer     rays_;
+    RTBuffer     results_;
+    PinnedBuffer staging_;
+    BatchStats   lastStats_{};
+    bool         inFlight_ = false;
+};
+
+} // namespace rtcc

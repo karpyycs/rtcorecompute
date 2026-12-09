@@ -1,0 +1,25 @@
+bytes,direction,memory,ms,MB_per_s,notes
+4096,H2D,pageable_sync,0.0020,2000.0,best of 5; reused buffers
+4096,H2D,pinned_async,0.0053,775.8,best of 5; reused buffers
+4096,D2H,pageable_sync,0.0094,435.4,best of 5; reused buffers
+4096,D2H,pinned_async,0.0054,757.4,best of 5; reused buffers
+65536,H2D,pageable_sync,0.0087,7501.8,best of 5; reused buffers
+65536,H2D,pinned_async,0.0087,7529.4,best of 5; reused buffers
+65536,D2H,pageable_sync,0.0173,3778.6,best of 5; reused buffers
+65536,D2H,pinned_async,0.0077,8533.3,best of 5; reused buffers
+1048576,H2D,pageable_sync,0.1145,9158.2,best of 5; reused buffers
+1048576,H2D,pinned_async,0.0823,12735.3,best of 5; reused buffers
+1048576,D2H,pageable_sync,0.1506,6963.0,best of 5; reused buffers
+1048576,D2H,pinned_async,0.0821,12765.1,best of 5; reused buffers
+4194304,H2D,pageable_sync,0.3710,11306.1,best of 5; reused buffers
+4194304,H2D,pinned_async,0.3187,13161.2,best of 5; reused buffers
+4194304,D2H,pageable_sync,0.3968,10570.3,best of 5; reused buffers
+4194304,D2H,pinned_async,0.3210,13068.0,best of 5; reused buffers
+16777216,H2D,pageable_sync,1.4199,11816.0,best of 5; reused buffers
+16777216,H2D,pinned_async,1.2644,13269.4,best of 5; reused buffers
+16777216,D2H,pageable_sync,1.3853,12110.5,best of 5; reused buffers
+16777216,D2H,pinned_async,1.2748,13160.2,best of 5; reused buffers
+67108864,H2D,pageable_sync,5.7045,11764.2,best of 5; reused buffers
+67108864,H2D,pinned_async,5.0668,13244.7,best of 5; reused buffers
+67108864,D2H,pageable_sync,5.4572,12297.2,best of 5; reused buffers
+67108864,D2H,pinned_async,5.0928,13177.3,best of 5; reused buffers
