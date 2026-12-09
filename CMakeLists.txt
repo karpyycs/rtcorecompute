@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.24)
-project(RTCoreCompute CXX)
+if(EXISTS "C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v13.5/bin/nvcc.exe")
+  set(CMAKE_CUDA_COMPILER "C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v13.5/bin/nvcc.exe" CACHE FILEPATH "CUDA compiler")
+endif()
+project(RTCoreCompute CXX CUDA)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -12,7 +15,7 @@ find_package(CUDAToolkit REQUIRED)
 
 add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN)
 if(MSVC)
-  add_compile_options(/W4 /permissive-)
+  add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/W4> $<$<COMPILE_LANGUAGE:CXX>:/permissive->)
 endif()
 
 set(OPTIX_INCLUDE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/optix/include)
@@ -70,3 +73,16 @@ endfunction()
 
 rtcc_add_executable(rtcc_test tests/correctness_test.cpp)
 rtcc_add_executable(rtcc_bench benchmarks/bench.cpp)
+
+# --- Phase-2 spatial query application (library + demo with CUDA baseline) ---
+add_library(rtccquery STATIC src/query_engine.cpp)
+target_include_directories(rtccquery PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(rtccquery PUBLIC rtcc)
+
+add_executable(spatial_query_demo apps/spatial_query_demo.cpp src/cuda_query.cu)
+target_link_libraries(spatial_query_demo PRIVATE rtccquery CUDA::cudart)
+set_target_properties(spatial_query_demo PROPERTIES CUDA_ARCHITECTURES 89)
+add_dependencies(spatial_query_demo rtcc_ptx)
+add_custom_command(TARGET spatial_query_demo POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different ${RTCC_PTX} $<TARGET_FILE_DIR:spatial_query_demo>/rtcc.ptx
+  COMMENT "Copying rtcc.ptx next to spatial_query_demo")

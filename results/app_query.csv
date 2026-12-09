@@ -1,0 +1,7 @@
+engine,rays,tris,upload_or_submit_ms,gpu_ms,download_ms,total_ms,hit_frac,notes
+rt_full,131072,32768,0.7324,0.454656,0.3995,2.2385,0.675308,persistent scene; submit incl upload enqueue (engine stats)
+rt_minimal,131072,32768,0.4107,0.525312,0.2415,1.1573,0.675308,16B results; barycentrics dropped
+cuda_bruteforce,131072,32768,0.6617,50.4339,1.1702,52.2658,0.675308,Moller-Trumbore all-tris-per-ray on SMs; wall phases
+rt_full,131072,32768,0.7713,0.453632,0.4038,2.1711,0.675308,persistent scene; submit incl upload enqueue (engine stats)
+rt_minimal,131072,32768,0.4061,0.530432,0.2366,1.1419,0.675308,16B results; barycentrics dropped
+cuda_bruteforce,131072,32768,0.662,50.6717,1.174,52.5077,0.675308,Moller-Trumbore all-tris-per-ray on SMs; wall phases
