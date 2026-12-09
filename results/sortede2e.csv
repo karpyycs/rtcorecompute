@@ -1,0 +1,3 @@
+scene_kind,batch,mode,wall_ms_per_query,submit_ms,gpu_ms,download_ms,hit_frac,mismatches_vs_unsorted,notes
+random_soup65k,1048576,unsorted,9.225,3.004,4.519,3.033,0.3977,0,mean wall over 5; engine stats last rep
+random_soup65k,1048576,gpu_sorted,11.421,3.038,5.958,3.075,0.3977,0,mean wall over 5; sort+launch+unpermute on GPU; results identical per ray

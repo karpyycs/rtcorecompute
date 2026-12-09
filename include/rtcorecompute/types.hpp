@@ -79,6 +79,12 @@ static_assert( sizeof( PackedRay24 ) == 24, "PackedRay24 layout" );
 constexpr std::uint32_t kFlagMinimalResults = 1u << 0;
 // Bit 3: compact 24B rays (origin+direction only; kernel uses tmin=0, tmax=+inf).
 constexpr std::uint32_t kFlagCompactRays = 1u << 3;
+// Bit 5: streaming cache hints (__ldcs rays / __stcs results).
+constexpr std::uint32_t kFlagStreamingCache = 1u << 5;
+// Bit 6: optixReorder(hint) before trace (coherence-hint based grouping).
+constexpr std::uint32_t kFlagReorderPre = 1u << 6;
+// Bit 7: optixReorder() after trace (hit-object based grouping).
+constexpr std::uint32_t kFlagReorderPost = 1u << 7;
 // Bit 1: packed-8B results (hit<<31 | primId[30:0], t). Drops instanceId and
 // barycentrics: only valid for flat-scene prim-only consumers. Checked first.
 constexpr std::uint32_t kFlagPacked8 = 1u << 1;

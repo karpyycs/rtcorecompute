@@ -55,5 +55,23 @@ for streaming pipelines.
    regcap) is noise-level on this GPU/driver. Occupancy is capped by
    OptiX-managed register state (112/thread), not by our device code.
 
-Reproduce: `scripts\build.bat`, `scripts\test.bat`,
-`build\Release\rtcc_bench.exe <packed|compactrays|e2e|sorted|indexed|buildflags|gasdirect|hitobj>`.
+## Iterations 10-14 (continued sprint)
+
+| # | Change | Verdict | Evidence |
+|---|---|---|---|
+| 10 | Streaming cache hints (__ldcs/__stcs) | Rejected - within noise everywhere | results/cachehint.csv |
+| 11 | SER optixReorder pre-trace (hint) and post-trace | Rejected - harmful here (+7-22%); property reports STANDARD supported, but single-trace store-only work has no divergence left to regroup. Correctness preserved (0 mismatches) | results/ser.csv |
+| 12 | Triangle reordering by centroid Morton before GAS build | Rejected - identical traversal (builder normalizes order) | results/triorder.csv |
+| 13 | Pinned-source uploads (submit from pinned memory) | Submit 2.9-11.5 ms -> 0.04 ms; e2e wall -9-11% (DMA bandwidth itself remains; combine with double-buffer overlap for streaming pipelines) | results/e2epin.csv |
+| 14 | GPU radix sort of rays (CUB) + engine executeSyncSorted (sort, launch, un-permute on GPU) | Launch 1.43x faster sorted (1.669->1.164 ns/ray); sort cost 1.51 ms/1M rays, breakeven ~4-5 launches of the same set; single-shot e2e slower (9.2->11.4 ms), repeated-query wins. Results bit-identical per ray (18/18 tests) | results/gpusort.csv, results/sortede2e.csv |
+
+Updated best-known configurations: streaming/miss-bound -> compact24+packed8
+(4.96e9 rays/s @4M); hit-heavy -> packed8 (2.51e9/s @4M, 0.399 ns/ray);
+incoherent irregular -> GPU-sorted rays (1.43x launch-only, amortizes over
+repeated launches). Cross-process clock variance on this machine reaches
++-25-40%; every verdict above rests on within-process A/B timing.
+
+Reproduce: scripts\build.bat, scripts\test.bat, and
+build\Release\rtcc_bench.exe with modes packed, compactrays, e2e, sorted,
+indexed, buildflags, gasdirect, hitobj, cachehint, ser, triorder, e2epin,
+gpusort, sortede2e.

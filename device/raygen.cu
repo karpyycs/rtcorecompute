@@ -29,6 +29,15 @@ extern "C" __global__ void __raygen__rg()
         origin = make_float3( pr.origin[0], pr.origin[1], pr.origin[2] );
         dir    = make_float3( pr.direction[0], pr.direction[1], pr.direction[2] );
     }
+    else if ( ( c_params.flags & rtcc::kFlagStreamingCache ) != 0u )
+    {
+        const float4 a = __ldcs( reinterpret_cast<const float4*>( &c_params.rays[idx] ) );
+        const float4 b = __ldcs( reinterpret_cast<const float4*>( &c_params.rays[idx] ) + 1 );
+        origin = make_float3( a.x, a.y, a.z );
+        tmin_  = a.w;
+        dir    = make_float3( b.x, b.y, b.z );
+        tmax_  = b.w;
+    }
     else
     {
         const rtcc::RayInput r = c_params.rays[idx];
@@ -36,6 +45,18 @@ extern "C" __global__ void __raygen__rg()
         dir    = make_float3( r.direction[0], r.direction[1], r.direction[2] );
         tmin_  = r.tmin;
         tmax_  = r.tmax;
+    }
+
+    if ( ( c_params.flags & rtcc::kFlagReorderPre ) != 0u )
+    {
+        auto quant6 = []( float v ) {
+            float t = ( v + 16.0f ) / 288.0f;
+            t = t < 0.0f ? 0.0f : ( t > 1.0f ? 1.0f : t );
+            return static_cast<unsigned int>( t * 63.0f );
+        };
+        unsigned int hint = ( ( dir.x > 0.0f ) ? 4u : 0u ) | ( ( dir.y > 0.0f ) ? 2u : 0u ) | ( ( dir.z > 0.0f ) ? 1u : 0u );
+        hint = ( hint << 18 ) | ( quant6( origin.x ) << 12 ) | ( quant6( origin.y ) << 6 ) | quant6( origin.z );
+        optixReorder( hint, 21u );
     }
 
     unsigned int p0 = 0u, p1 = rtcc::kNoId, p2 = rtcc::kNoId, p3 = 0u, p4 = 0u, p5 = 0u;
@@ -64,12 +85,18 @@ extern "C" __global__ void __raygen__rg()
                     OPTIX_RAY_FLAG_NONE, 0u, 0u, 0u, p0, p1, p2, p3, p4, p5 );
     }
 
+    if ( ( c_params.flags & rtcc::kFlagReorderPost ) != 0u )
+        optixReorder();
+
     if ( ( c_params.flags & rtcc::kFlagPacked8 ) != 0u )
     {
         rtcc::Packed8Result pk{};
         pk.packed = ( p0 != 0u ) ? ( 0x80000000u | ( p1 & 0x7FFFFFFFu ) ) : 0u;
         pk.t      = __uint_as_float( p3 );
-        reinterpret_cast<rtcc::Packed8Result*>( c_params.results )[idx] = pk;
+        if ( ( c_params.flags & rtcc::kFlagStreamingCache ) != 0u )
+            __stcs( reinterpret_cast<float2*>( c_params.results ) + idx, *reinterpret_cast<float2*>( &pk.packed ) );
+        else
+            reinterpret_cast<rtcc::Packed8Result*>( c_params.results )[idx] = pk;
         return;
     }
     if ( ( c_params.flags & rtcc::kFlagMinimalResults ) != 0u )
@@ -79,7 +106,10 @@ extern "C" __global__ void __raygen__rg()
         m.primId     = p1;
         m.instanceId = p2;
         m.t          = __uint_as_float( p3 );
-        reinterpret_cast<rtcc::MinimalResult*>( c_params.results )[idx] = m;
+        if ( ( c_params.flags & rtcc::kFlagStreamingCache ) != 0u )
+            __stcs( reinterpret_cast<float4*>( c_params.results ) + idx, *reinterpret_cast<float4*>( &m.hit ) );
+        else
+            reinterpret_cast<rtcc::MinimalResult*>( c_params.results )[idx] = m;
         return;
     }
     rtcc::HitResult out{};
@@ -91,7 +121,15 @@ extern "C" __global__ void __raygen__rg()
     out.baryU      = __uint_as_float( p4 );
     out.baryV      = __uint_as_float( p5 );
     out.reservedF  = 0.0f;
-    c_params.results[idx] = out;
+    if ( ( c_params.flags & rtcc::kFlagStreamingCache ) != 0u )
+    {
+        __stcs( reinterpret_cast<float4*>( &c_params.results[idx] ),
+                make_float4( __uint_as_float( out.hit ), __uint_as_float( out.primId ), __uint_as_float( out.instanceId ), __uint_as_float( out.reserved ) ) );
+        __stcs( reinterpret_cast<float4*>( &c_params.results[idx] ) + 1,
+                make_float4( out.t, out.baryU, out.baryV, out.reservedF ) );
+    }
+    else
+        c_params.results[idx] = out;
 }
 
 extern "C" __global__ void __miss__ms()

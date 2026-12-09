@@ -1,0 +1,7 @@
+workload,batch,path,total_ms,submit_ms,gpu_ms,download_ms,hit_frac,notes
+coherent_hit,1048576,pageable_executeSync,4.452,2.909,3.601,0.732,1.0000,last-rep engine stats (upload+launch+download)
+coherent_hit,1048576,pinned_submit,3.990,0.037,3.242,0.735,1.0000,last-rep stats; async DMA upload from pinned host rays
+coherent_miss,4194304,pageable_executeSync,15.876,11.507,12.816,2.797,0.0000,last-rep engine stats (upload+launch+download)
+coherent_miss,4194304,pinned_submit,14.498,0.050,11.733,2.751,0.0000,last-rep stats; async DMA upload from pinned host rays
+incoherent_random,1048576,pageable_executeSync,4.600,3.042,3.659,0.927,0.4123,last-rep engine stats (upload+launch+download)
+incoherent_random,1048576,pinned_submit,4.215,0.042,3.429,0.773,0.4123,last-rep stats; async DMA upload from pinned host rays

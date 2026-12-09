@@ -40,6 +40,11 @@ int main()
         pipe.loadModule( ctx, resolvePtxPath() );
         pipe.build( ctx );
         std::printf( "pipeline: module=%.3fms build=%.3fms\n", pipe.moduleLoadMs(), pipe.buildMs() );
+        {
+            unsigned int serProp = 0;
+            const OptixResult pr = optixDeviceContextGetProperty( ctx.optixContext(), OPTIX_DEVICE_PROPERTY_SHADER_EXECUTION_REORDERING, &serProp, sizeof( serProp ) );
+            std::printf( "SER property: result=%d flags=%u (STANDARD=1)\n", static_cast<int>( pr ), serProp );
+        }
 
         RayEngine engine( ctx, pipe );
 
@@ -161,6 +166,18 @@ int main()
                      mout[i].instanceId == out[i].instanceId && mout[i].t == out[i].t;
             expect( ok, "minimal mode matches full mode (hit/prim/instance/t)" );
             std::printf( "minimal stats: submit=%.3fms gpu=%.3fms download=%.3fms\n", mst.submitMs, mst.gpuMs, mst.downloadMs );
+        }
+
+        // ---- GPU-sorted execution reproduces unsorted results per ray ----
+        {
+            std::vector<HitResult> sout;
+            engine.executeSyncSorted( scene.handle(), rays, sout );
+            bool ok = sout.size() == out.size();
+            for ( std::size_t i = 0; i < sout.size() && ok; ++i )
+                ok = sout[i].hit == out[i].hit && sout[i].primId == out[i].primId &&
+                     sout[i].instanceId == out[i].instanceId && sout[i].t == out[i].t &&
+                     sout[i].baryU == out[i].baryU && sout[i].baryV == out[i].baryV;
+            expect( ok, "sorted execution matches unsorted per ray" );
         }
 
         std::printf( "TEST SUMMARY: %d checks, %d failures -> %s\n", g_checks, g_failures,

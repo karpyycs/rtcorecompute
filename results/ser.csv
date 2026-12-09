@@ -1,0 +1,17 @@
+scene_kind,workload,mode,batch,gpu_ms_per_launch,ns_per_ray,hit_frac,mismatches_vs_ref,notes
+grid256_131k,aimed,std_minimal,4194304,2.348640,0.560,1.0000,0,5 reps events; minimal16 results
+grid256_131k,aimed,streamcache_minimal,4194304,2.336698,0.557,1.0000,0,5 reps events; minimal16 results
+grid256_131k,aimed,reorder_pre_minimal,4194304,2.876621,0.686,1.0000,0,5 reps events; minimal16 results
+grid256_131k,aimed,reorder_post_minimal,4194304,2.504909,0.597,1.0000,0,5 reps events; minimal16 results
+grid256_131k,incoherent_random,std_minimal,4194304,2.358394,0.562,0.4125,0,5 reps events; minimal16 results
+grid256_131k,incoherent_random,streamcache_minimal,4194304,2.347213,0.560,0.4125,0,5 reps events; minimal16 results
+grid256_131k,incoherent_random,reorder_pre_minimal,4194304,2.890342,0.689,0.4125,0,5 reps events; minimal16 results
+grid256_131k,incoherent_random,reorder_post_minimal,4194304,2.595226,0.619,0.4125,0,5 reps events; minimal16 results
+random_soup65k,aimed,std_minimal,4194304,3.456000,0.824,1.0000,0,5 reps events; minimal16 results
+random_soup65k,aimed,streamcache_minimal,4194304,3.434496,0.819,1.0000,0,5 reps events; minimal16 results
+random_soup65k,aimed,reorder_pre_minimal,4194304,4.083302,0.974,1.0000,0,5 reps events; minimal16 results
+random_soup65k,aimed,reorder_post_minimal,4194304,3.593011,0.857,1.0000,0,5 reps events; minimal16 results
+random_soup65k,incoherent_random,std_minimal,4194304,5.644666,1.346,0.3967,0,5 reps events; minimal16 results
+random_soup65k,incoherent_random,streamcache_minimal,4194304,5.594317,1.334,0.3967,0,5 reps events; minimal16 results
+random_soup65k,incoherent_random,reorder_pre_minimal,4194304,5.850682,1.395,0.3967,0,5 reps events; minimal16 results
+random_soup65k,incoherent_random,reorder_post_minimal,4194304,5.708800,1.361,0.3967,0,5 reps events; minimal16 results

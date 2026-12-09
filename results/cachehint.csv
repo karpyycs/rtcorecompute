@@ -1,0 +1,9 @@
+scene_kind,workload,mode,batch,gpu_ms_per_launch,ns_per_ray,hit_frac,mismatches_vs_ref,notes
+grid256_131k,aimed,std_minimal,4194304,3.019981,0.720,1.0000,0,5 reps events; minimal16 results
+grid256_131k,aimed,streamcache_minimal,4194304,2.999226,0.715,1.0000,0,5 reps events; minimal16 results
+grid256_131k,incoherent_random,std_minimal,4194304,2.988032,0.712,0.4125,0,5 reps events; minimal16 results
+grid256_131k,incoherent_random,streamcache_minimal,4194304,3.017082,0.719,0.4125,0,5 reps events; minimal16 results
+random_soup65k,aimed,std_minimal,4194304,3.938099,0.939,1.0000,0,5 reps events; minimal16 results
+random_soup65k,aimed,streamcache_minimal,4194304,4.076953,0.972,1.0000,0,5 reps events; minimal16 results
+random_soup65k,incoherent_random,std_minimal,4194304,5.612077,1.338,0.3967,0,5 reps events; minimal16 results
+random_soup65k,incoherent_random,streamcache_minimal,4194304,5.732762,1.367,0.3967,0,5 reps events; minimal16 results

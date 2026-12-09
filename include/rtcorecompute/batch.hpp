@@ -55,6 +55,10 @@ class RayEngine
     BatchStats executeSyncMinimal( OptixTraversableHandle handle, const std::vector<RayInput>& rays, std::vector<MinimalResult>& out );
     // Packed-8B variant (flat-scene prim-only consumers; drops instanceId/bary).
     BatchStats executeSyncPacked8( OptixTraversableHandle handle, const std::vector<RayInput>& rays, std::vector<Packed8Result>& out );
+    // GPU radix-sorts rays by (dir octant, origin Morton) for traversal coherence,
+    // launches, then un-permutes results on GPU. Full 32B results, per-ray identical
+    // to executeSync. Sort cost ~1.5ms/1M rays pays off after ~3 launches of a set.
+    BatchStats executeSyncSorted( OptixTraversableHandle handle, const std::vector<RayInput>& rays, std::vector<HitResult>& out );
 
     // Device-resident fast path (benchmarks): explicit buffer management.
     void        ensureRayCapacity( std::size_t rays, bool minimal = false );
@@ -75,6 +79,7 @@ class RayEngine
     RTBuffer     rays_;
     RTBuffer     results_;
     PinnedBuffer staging_;
+    RTBuffer     sortKeys_, sortIdx_, sortInv_, sortTmp_, sortedRays_, sortedResults_;
     BatchStats   lastStats_{};
     bool         inFlight_ = false;
 };

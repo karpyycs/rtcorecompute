@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <string>
 #include "rtcorecompute/batch.hpp"
+#include "rtccquery/ray_sort.hpp"
 
 namespace rtcc
 {
@@ -148,6 +149,56 @@ BatchStats RayEngine::executeSyncPacked8( OptixTraversableHandle handle, const s
     downloadPackedSync( out.data(), rays.size() );
     lastStats_.downloadMs = wallMs( td );
     lastStats_.totalMs    = wallMs( t0 );
+    return lastStats_;
+}
+
+BatchStats RayEngine::executeSyncSorted( OptixTraversableHandle handle, const std::vector<RayInput>& rays, std::vector<HitResult>& out )
+{
+    const auto t0 = std::chrono::steady_clock::now();
+    const std::size_t n = rays.size();
+    out.resize( n );
+    ensureRayCapacity( n );
+    sortKeys_.ensureCapacity( n * sizeof( std::uint64_t ) );
+    sortIdx_.ensureCapacity( n * sizeof( std::uint32_t ) );
+    sortInv_.ensureCapacity( n * sizeof( std::uint32_t ) );
+    sortTmp_.ensureCapacity( gpuRadixSortTempBytes( static_cast<int>( n ) ) );
+    sortedRays_.ensureCapacity( n * sizeof( RayInput ) );
+    sortedResults_.ensureCapacity( n * sizeof( HitResult ) );
+
+    cudaEvent_t e0 = nullptr, e1 = nullptr;
+    checkCuda( cudaEventCreate( &e0 ), "cudaEventCreate" );
+    checkCuda( cudaEventCreate( &e1 ), "cudaEventCreate" );
+    const CUstream stream = ctx_.stream();
+    const auto            ts = std::chrono::steady_clock::now();
+    checkCuda( cudaEventRecord( e0, stream ), "cudaEventRecord" );
+    rays_.uploadAsync( rays.data(), n * sizeof( RayInput ), stream );
+    gpuComputeRayKeys( rayDevicePtr(), sortKeys_.dataAs<std::uint64_t>(), sortIdx_.dataAs<std::uint32_t>(),
+                       static_cast<int>( n ), stream );
+    gpuRadixSortPairs( sortKeys_.dataAs<std::uint64_t>(), sortIdx_.dataAs<std::uint32_t>(), sortTmp_.data(),
+                       sortTmp_.capacity(), static_cast<int>( n ), stream );
+    gpuGatherRays( rayDevicePtr(), sortIdx_.dataAs<std::uint32_t>(), sortedRays_.dataAs<RayInput>(),
+                   static_cast<int>( n ), stream );
+    LaunchParams params{};
+    params.handle  = static_cast<std::uint64_t>( handle );
+    params.rays    = sortedRays_.dataAs<RayInput>();
+    params.results = resultDevicePtr();
+    pipeline_.launch( stream, params, static_cast<unsigned int>( n ) );
+    gpuComputeInverse( sortIdx_.dataAs<std::uint32_t>(), sortInv_.dataAs<std::uint32_t>(), static_cast<int>( n ), stream );
+    gpuGatherResults( resultDevicePtr(), sortInv_.dataAs<std::uint32_t>(), sortedResults_.dataAs<HitResult>(),
+                      static_cast<int>( n ), stream );
+    checkCuda( cudaEventRecord( e1, stream ), "cudaEventRecord" );
+    lastStats_.submitMs = wallMs( ts );
+    checkCuda( cudaEventSynchronize( e1 ), "cudaEventSynchronize(sorted)" );
+    float gpuMs = 0.f;
+    checkCuda( cudaEventElapsedTime( &gpuMs, e0, e1 ), "cudaEventElapsedTime(sorted)" );
+    lastStats_.gpuMs = gpuMs;
+    cudaEventDestroy( e0 );
+    cudaEventDestroy( e1 );
+    const auto td = std::chrono::steady_clock::now();
+    sortedResults_.downloadSync( out.data(), n * sizeof( HitResult ) );
+    lastStats_.downloadMs = wallMs( td );
+    lastStats_.totalMs    = wallMs( t0 );
+    lastStats_.rays       = n;
     return lastStats_;
 }
 

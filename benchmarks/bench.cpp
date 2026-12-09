@@ -22,6 +22,7 @@
 #include "rtcorecompute/pipeline.hpp"
 #include "rtcorecompute/scene.hpp"
 #include "rtcorecompute/types.hpp"
+#include "rtccquery/ray_sort.hpp"
 
 using namespace rtcc;
 
@@ -1870,6 +1871,458 @@ static void benchSorted( RTContext& ctx, RTPipeline& pipe, const std::string& ou
     }
 }
 
+// ---- Extreme-opt iter10: streaming cache hints; iter11: SER reorder ----
+static void benchCacheSer( RTContext& ctx, RTPipeline& pipe, const std::string& outdir, bool serMode )
+{
+    Csv csv( outdir + ( serMode ? "/ser.csv" : "/cachehint.csv" ),
+             "scene_kind,workload,mode,batch,gpu_ms_per_launch,ns_per_ray,hit_frac,mismatches_vs_ref,notes" );
+    RayEngine eng( ctx, pipe );
+    const CUstream stream = ctx.stream();
+    const std::size_t batch = 4194304;
+    const int reps = 5;
+
+    // grid256 scene (coherent configs) + random soup (incoherent configs)
+    struct SceneData { const char* kind; std::unique_ptr<RTScene> scene; std::vector<float> verts; std::vector<std::pair<float,float>> centroids; std::vector<std::array<float,3>> normals; bool randomSoup = false; };
+    std::vector<SceneData> scenes;
+    {
+        SceneData s; s.kind = "grid256_131k";
+        makeGridVerts( 256, s.verts, s.centroids );
+        s.scene = std::make_unique<RTScene>();
+        s.scene->buildTriangles( ctx, s.verts.data(), s.verts.size() / 3, nullptr, 0, true );
+        scenes.push_back( std::move( s ) );
+    }
+    {
+        SceneData s; s.kind = "random_soup65k"; s.randomSoup = true;
+        const std::size_t tris = 65536;
+        XorShift rng; rng.s = 0x4242424242ull;
+        s.verts.reserve( tris * 9 ); s.normals.reserve( tris );
+        for ( std::size_t i = 0; i < tris; ++i )
+        {
+            const float cx = rng.uniform( 0.f, 100.f ), cy = rng.uniform( 0.f, 100.f ), cz = rng.uniform( 0.f, 100.f );
+            float v[3][3];
+            for ( int k = 0; k < 3; ++k )
+                for ( int a = 0; a < 3; ++a )
+                    v[k][a] = ( a == 0 ? cx : a == 1 ? cy : cz ) + rng.uniform( -1.f, 1.f );
+            const float e1[3] = { v[1][0]-v[0][0], v[1][1]-v[0][1], v[1][2]-v[0][2] };
+            const float e2[3] = { v[2][0]-v[0][0], v[2][1]-v[0][1], v[2][2]-v[0][2] };
+            float n[3] = { e1[1]*e2[2]-e1[2]*e2[1], e1[2]*e2[0]-e1[0]*e2[2], e1[0]*e2[1]-e1[1]*e2[0] };
+            float len = std::sqrt( n[0]*n[0] + n[1]*n[1] + n[2]*n[2] );
+            if ( len < 1e-9f ) { n[0] = 0; n[1] = 0; n[2] = 1; len = 1.f; }
+            s.normals.push_back( { n[0] / len, n[1] / len, n[2] / len } );
+            for ( int k = 0; k < 3; ++k ) s.verts.insert( s.verts.end(), { v[k][0], v[k][1], v[k][2] } );
+            s.centroids.emplace_back( ( v[0][0] + v[1][0] + v[2][0] ) / 3.f, ( v[0][1] + v[1][1] + v[2][1] ) / 3.f );
+        }
+        s.scene = std::make_unique<RTScene>();
+        s.scene->buildTriangles( ctx, s.verts.data(), s.verts.size() / 3, nullptr, 0, true );
+        scenes.push_back( std::move( s ) );
+    }
+
+    std::vector<RayInput> rays;
+    std::vector<HitResult> fullRef( batch );
+    for ( SceneData& s : scenes )
+    {
+        for ( int wl = 0; wl < 2; ++wl )
+        {
+            const char* wlName = wl == 0 ? "aimed" : "incoherent_random";
+            rays.clear(); rays.reserve( batch );
+            if ( wl == 0 && s.randomSoup )
+            {
+                for ( std::size_t i = 0; i < batch; ++i )
+                {
+                    const std::size_t t = i % s.normals.size();
+                    const float cz = ( s.verts[t * 9 + 2] + s.verts[t * 9 + 5] + s.verts[t * 9 + 8] ) / 3.f;
+                    const auto& n = s.normals[t];
+                    rays.push_back( RayInput::make( s.centroids[t].first - n[0] * 5.f, s.centroids[t].second - n[1] * 5.f,
+                                                    cz - n[2] * 5.f, n[0], n[1], n[2], 0.f, 100.f ) );
+                }
+            }
+            else if ( wl == 0 )
+            {
+                rays = genRays( "coherent_hit", batch, s.centroids, 256.f );
+            }
+            else if ( s.randomSoup )
+            {
+                genRandomRaysLocal( batch, -10.f, 110.f, -5.f, 110.f, rays );
+            }
+            else
+            {
+                genRays( "incoherent_random", batch, s.centroids, 256.f ).swap( rays );
+            }
+            eng.ensureRayCapacity( batch );
+            eng.uploadRaysAsync( rays.data(), batch, stream );
+            checkCuda( cudaStreamSynchronize( stream ), "sync" );
+
+            struct Mode { const char* name; std::uint32_t flags; };
+            const Mode modes[4] = {
+                { "std_minimal", 1u },
+                { "streamcache_minimal", 1u | 32u },
+                { "reorder_pre_minimal", 1u | 64u },
+                { "reorder_post_minimal", 1u | 128u },
+            };
+            const int modeCount = serMode ? 4 : 2;
+            for ( int mi = 0; mi < modeCount; ++mi )
+            {
+                const Mode& m = modes[serMode ? mi : ( mi == 0 ? 0 : 1 )];
+                for ( int w = 0; w < 2; ++w ) eng.launchBatch( s.scene->handle(), batch, stream, m.flags );
+                checkCuda( cudaStreamSynchronize( stream ), "sync" );
+                cudaEvent_t e0 = nullptr, e1 = nullptr;
+                checkCuda( cudaEventCreate( &e0 ), "cudaEventCreate" );
+                checkCuda( cudaEventCreate( &e1 ), "cudaEventCreate" );
+                checkCuda( cudaEventRecord( e0, stream ), "cudaEventRecord" );
+                for ( int r = 0; r < reps; ++r ) eng.launchBatch( s.scene->handle(), batch, stream, m.flags );
+                checkCuda( cudaEventRecord( e1, stream ), "cudaEventRecord" );
+                checkCuda( cudaEventSynchronize( e1 ), "cudaEventSynchronize" );
+                float loopMs = 0.f;
+                checkCuda( cudaEventElapsedTime( &loopMs, e0, e1 ), "cudaEventElapsedTime" );
+                cudaEventDestroy( e0 ); cudaEventDestroy( e1 );
+
+                std::size_t mism = 0, hits = 0;
+                if ( std::strcmp( m.name, "std_minimal" ) == 0 )
+                {
+                    // reference: full-mode launch + download
+                    eng.launchBatch( s.scene->handle(), batch, stream, 0u );
+                    checkCuda( cudaStreamSynchronize( stream ), "sync" );
+                    eng.downloadResultsSync( fullRef.data(), batch );
+                    for ( const HitResult& h : fullRef ) hits += h.hit ? 1 : 0;
+                }
+                else
+                {
+                    std::vector<MinimalResult> mini( batch );
+                    eng.downloadMinimalSync( mini.data(), batch );
+                    for ( std::size_t i = 0; i < batch; ++i )
+                    {
+                        hits += mini[i].hit ? 1 : 0;
+                        if ( mini[i].hit != fullRef[i].hit || mini[i].primId != fullRef[i].primId ||
+                             mini[i].instanceId != fullRef[i].instanceId || mini[i].t != fullRef[i].t )
+                            ++mism;
+                    }
+                }
+                const double perLaunch = loopMs / reps;
+                char line[640];
+                std::snprintf( line, sizeof( line ), "%s,%s,%s,%zu,%.6f,%.3f,%.4f,%zu,5 reps events; minimal16 results",
+                               s.kind, wlName, m.name, batch, perLaunch, perLaunch * 1e6 / batch,
+                               static_cast<double>( hits ) / batch, mism );
+                csv.row( line );
+                std::printf( "[%s] %s %s %s ns/ray=%.3f mism=%zu\n", serMode ? "ser" : "cachehint", s.kind, wlName, m.name,
+                             perLaunch * 1e6 / batch, mism );
+            }
+        }
+    }
+}
+
+// ---- Extreme-opt iter12: triangle order for BVH locality; iter13: pinned e2e ----
+static std::uint64_t morton3( float x, float y, float z, float lo, float hi )
+{
+    auto q = [&]( float v ) {
+        float t = ( v - lo ) / ( hi - lo );
+        t = t < 0.f ? 0.f : ( t > 1.f ? 1.f : t );
+        return static_cast<std::uint64_t>( t * 1023.f );
+    };
+    std::uint64_t xs = q( x ), ys = q( y ), zs = q( z ), m = 0;
+    for ( int b = 0; b < 10; ++b )
+    {
+        m |= ( ( xs >> b ) & 1ull ) << ( 3 * b );
+        m |= ( ( ys >> b ) & 1ull ) << ( 3 * b + 1 );
+        m |= ( ( zs >> b ) & 1ull ) << ( 3 * b + 2 );
+    }
+    return m;
+}
+
+static void benchTriOrder( RTContext& ctx, RTPipeline& pipe, const std::string& outdir )
+{
+    Csv csv( outdir + "/triorder.csv", "order,tris,gas_bytes,build_wall_ms,workload,batch,gpu_ms_per_launch,ns_per_ray,hit_frac,notes" );
+    RayEngine eng( ctx, pipe );
+    const CUstream stream = ctx.stream();
+    const std::size_t batch = 1048576;
+    const int reps = 10;
+
+    const std::size_t tris = 65536;
+    std::vector<float> verts;
+    verts.reserve( tris * 9 );
+    XorShift rng; rng.s = 0x4242424242ull;
+    for ( std::size_t i = 0; i < tris; ++i )
+    {
+        const float cx = rng.uniform( 0.f, 100.f ), cy = rng.uniform( 0.f, 100.f ), cz = rng.uniform( 0.f, 100.f );
+        for ( int k = 0; k < 3; ++k )
+            verts.insert( verts.end(), { cx + rng.uniform( -1.f, 1.f ), cy + rng.uniform( -1.f, 1.f ), cz + rng.uniform( -1.f, 1.f ) } );
+    }
+    std::vector<float> sortedVerts = verts;
+    {
+        std::vector<std::pair<std::uint64_t, std::size_t>> keys;
+        keys.reserve( tris );
+        for ( std::size_t i = 0; i < tris; ++i )
+        {
+            const float cx = ( verts[i*9+0] + verts[i*9+3] + verts[i*9+6] ) / 3.f;
+            const float cy = ( verts[i*9+1] + verts[i*9+4] + verts[i*9+7] ) / 3.f;
+            const float cz = ( verts[i*9+2] + verts[i*9+5] + verts[i*9+8] ) / 3.f;
+            keys.emplace_back( morton3( cx, cy, cz, 0.f, 100.f ), i );
+        }
+        std::sort( keys.begin(), keys.end() );
+        for ( std::size_t n = 0; n < tris; ++n )
+            std::memcpy( &sortedVerts[n * 9], &verts[keys[n].second * 9], 9 * sizeof( float ) );
+    }
+
+    std::vector<RayInput> rays;
+    genRandomRaysLocal( batch, -10.f, 110.f, -5.f, 110.f, rays );
+    eng.ensureRayCapacity( batch );
+    eng.uploadRaysAsync( rays.data(), batch, stream );
+    checkCuda( cudaStreamSynchronize( stream ), "sync" );
+
+    std::vector<HitResult> results( batch );
+    for ( int v = 0; v < 2; ++v )
+    {
+        RTScene scene;
+        const std::vector<float>& vv = v == 0 ? verts : sortedVerts;
+        scene.buildTriangles( ctx, vv.data(), vv.size() / 3, nullptr, 0, true );
+        for ( int w = 0; w < 2; ++w ) eng.launchBatch( scene.handle(), batch, stream );
+        checkCuda( cudaStreamSynchronize( stream ), "sync" );
+        cudaEvent_t e0 = nullptr, e1 = nullptr;
+        checkCuda( cudaEventCreate( &e0 ), "cudaEventCreate" );
+        checkCuda( cudaEventCreate( &e1 ), "cudaEventCreate" );
+        checkCuda( cudaEventRecord( e0, stream ), "cudaEventRecord" );
+        for ( int r = 0; r < reps; ++r ) eng.launchBatch( scene.handle(), batch, stream );
+        checkCuda( cudaEventRecord( e1, stream ), "cudaEventRecord" );
+        checkCuda( cudaEventSynchronize( e1 ), "cudaEventSynchronize" );
+        float loopMs = 0.f;
+        checkCuda( cudaEventElapsedTime( &loopMs, e0, e1 ), "cudaEventElapsedTime" );
+        cudaEventDestroy( e0 ); cudaEventDestroy( e1 );
+        eng.downloadResultsSync( results.data(), batch );
+        std::size_t hits = 0;
+        for ( const HitResult& h : results ) hits += h.hit ? 1 : 0;
+        const double perLaunch = loopMs / reps;
+        char line[640];
+        std::snprintf( line, sizeof( line ), "%s,%zu,%zu,%.3f,incoherent_random,%zu,%.6f,%.3f,%.4f,same triangles, order permuted by centroid Morton",
+                       v == 0 ? "original" : "morton_sorted", tris, scene.gasBytes(), scene.buildMs(), batch, perLaunch,
+                       perLaunch * 1e6 / batch, static_cast<double>( hits ) / batch );
+        csv.row( line );
+        std::printf( "[triorder] %s ns/ray=%.3f gas=%zuB\n", v == 0 ? "original" : "morton", perLaunch * 1e6 / batch, scene.gasBytes() );
+    }
+}
+
+static void benchE2EPin( RTContext& ctx, RTPipeline& pipe, const std::string& outdir )
+{
+    Csv csv( outdir + "/e2epin.csv", "workload,batch,path,total_ms,submit_ms,gpu_ms,download_ms,hit_frac,notes" );
+    const int cells = 256;
+    std::vector<float> verts;
+    std::vector<std::pair<float,float>> centroids;
+    makeGridVerts( cells, verts, centroids );
+    RTScene scene;
+    scene.buildTriangles( ctx, verts.data(), verts.size() / 3, nullptr, 0, true );
+    RayEngine eng( ctx, pipe );
+
+    struct Cfg { const char* workload; std::size_t batch; };
+    const Cfg cfgs[] = { { "coherent_hit", 1048576 }, { "coherent_miss", 4194304 }, { "incoherent_random", 1048576 } };
+    for ( const Cfg& cfg : cfgs )
+    {
+        std::vector<RayInput> rays = genRays( cfg.workload, cfg.batch, centroids, static_cast<float>( cells ) );
+        const int reps = 5;
+        // pageable reference (executeSyncPacked8)
+        {
+            std::vector<Packed8Result> out;
+            BatchStats st{};
+            for ( int r = 0; r < reps; ++r ) st = eng.executeSyncPacked8( scene.handle(), rays, out );
+            std::size_t hits = 0;
+            for ( const auto& h : out ) hits += h.packed >> 31 ? 1 : 0;
+            char line[640];
+            std::snprintf( line, sizeof( line ), "%s,%zu,pageable_executeSync,%.3f,%.3f,%.3f,%.3f,%.4f,last-rep engine stats (upload+launch+download)",
+                           cfg.workload, cfg.batch, st.totalMs, st.submitMs, st.gpuMs, st.downloadMs,
+                           static_cast<double>( hits ) / cfg.batch );
+            csv.row( line );
+        }
+        // pinned source: submit() uploads async from pinned memory (true DMA, no staging)
+        {
+            PinnedBuffer pin( cfg.batch * sizeof( RayInput ) );
+            std::memcpy( pin.data(), rays.data(), cfg.batch * sizeof( RayInput ) );
+            std::vector<Packed8Result> out( cfg.batch );
+            double tot = 0, sub = 0, gpu = 0, dl = 0;
+            for ( int r = 0; r < reps; ++r )
+            {
+                const auto t0 = std::chrono::steady_clock::now();
+                RayEngine::Submission s = eng.submit( scene.handle(), pin.dataAs<RayInput>(), cfg.batch, kFlagPacked8 );
+                sub = eng.lastStats().submitMs;
+                eng.wait( s );
+                gpu = eng.lastStats().gpuMs;
+                const auto td = std::chrono::steady_clock::now();
+                eng.downloadPackedSync( out.data(), cfg.batch );
+                dl = wallMs( td );
+                tot = wallMs( t0 );
+            }
+            std::size_t hits = 0;
+            for ( const auto& h : out ) hits += h.packed >> 31 ? 1 : 0;
+            char line[640];
+            std::snprintf( line, sizeof( line ), "%s,%zu,pinned_submit,%.3f,%.3f,%.3f,%.3f,%.4f,last-rep stats; async DMA upload from pinned host rays",
+                           cfg.workload, cfg.batch, tot, sub, gpu, dl, static_cast<double>( hits ) / cfg.batch );
+            csv.row( line );
+            std::printf( "[e2epin] %s batch=%zu done\n", cfg.workload, cfg.batch );
+        }
+    }
+}
+
+// ---- Extreme-opt iter14: GPU radix-sorted incoherent rays ----
+static void benchGpuSort( RTContext& ctx, RTPipeline& pipe, const std::string& outdir )
+{
+    Csv csv( outdir + "/gpusort.csv", "variant,batch,sort_total_ms,gpu_ms_per_launch,ns_per_ray,hit_frac,total_10_launches_ms,notes" );
+    RayEngine eng( ctx, pipe );
+    const CUstream stream = ctx.stream();
+    const std::size_t batch = 1048576;
+    const int reps = 10;
+
+    std::vector<float> verts;
+    const std::size_t tris = 65536;
+    verts.reserve( tris * 9 );
+    XorShift rng; rng.s = 0x4242424242ull;
+    for ( std::size_t i = 0; i < tris; ++i )
+    {
+        const float cx = rng.uniform( 0.f, 100.f ), cy = rng.uniform( 0.f, 100.f ), cz = rng.uniform( 0.f, 100.f );
+        for ( int k = 0; k < 3; ++k )
+            verts.insert( verts.end(), { cx + rng.uniform( -1.f, 1.f ), cy + rng.uniform( -1.f, 1.f ), cz + rng.uniform( -1.f, 1.f ) } );
+    }
+    RTScene scene;
+    scene.buildTriangles( ctx, verts.data(), verts.size() / 3, nullptr, 0, true );
+
+    std::vector<RayInput> rays;
+    genRandomRaysLocal( batch, -10.f, 110.f, -5.f, 110.f, rays );
+    eng.ensureRayCapacity( batch );
+    eng.uploadRaysAsync( rays.data(), batch, stream );
+    checkCuda( cudaStreamSynchronize( stream ), "sync" );
+
+    std::vector<HitResult> results( batch );
+    auto timedLaunchLoop = [&]( const RayInput* rayPtr ) {
+        auto launch = [&]() {
+            LaunchParams p{};
+            p.handle  = static_cast<std::uint64_t>( scene.handle() );
+            p.rays    = rayPtr;
+            p.results = eng.resultDevicePtr();
+            pipe.launch( stream, p, static_cast<unsigned int>( batch ) );
+        };
+        for ( int w = 0; w < 2; ++w ) launch();
+        checkCuda( cudaStreamSynchronize( stream ), "sync" );
+        cudaEvent_t e0 = nullptr, e1 = nullptr;
+        checkCuda( cudaEventCreate( &e0 ), "cudaEventCreate" );
+        checkCuda( cudaEventCreate( &e1 ), "cudaEventCreate" );
+        checkCuda( cudaEventRecord( e0, stream ), "cudaEventRecord" );
+        for ( int r = 0; r < reps; ++r ) launch();
+        checkCuda( cudaEventRecord( e1, stream ), "cudaEventRecord" );
+        checkCuda( cudaEventSynchronize( e1 ), "cudaEventSynchronize" );
+        float loopMs = 0.f;
+        checkCuda( cudaEventElapsedTime( &loopMs, e0, e1 ), "cudaEventElapsedTime" );
+        cudaEventDestroy( e0 ); cudaEventDestroy( e1 );
+        return loopMs / reps;
+    };
+
+    // unsorted
+    double unsortedPer = timedLaunchLoop( eng.rayDevicePtr() );
+    eng.downloadResultsSync( results.data(), batch );
+    std::size_t hitsU = 0;
+    for ( const HitResult& h : results ) hitsU += h.hit ? 1 : 0;
+    {
+        char line[640];
+        std::snprintf( line, sizeof( line ), "unsorted,%zu,0,%.6f,%.3f,%.4f,%.3f,10-launch loop events; same ray set",
+                       batch, unsortedPer, unsortedPer * 1e6 / batch, static_cast<double>( hitsU ) / batch, unsortedPer * reps );
+        csv.row( line );
+    }
+
+    // GPU-sorted
+    RTBuffer keyBuf, idxBuf, tempBuf, sortedBuf;
+    keyBuf.ensureCapacity( batch * sizeof( std::uint64_t ) );
+    idxBuf.ensureCapacity( batch * sizeof( std::uint32_t ) );
+    tempBuf.ensureCapacity( gpuRadixSortTempBytes( static_cast<int>( batch ) ) );
+    sortedBuf.ensureCapacity( batch * sizeof( RayInput ) );
+    double sortMs = 0.0;
+    {
+        cudaEvent_t e0 = nullptr, e1 = nullptr;
+        checkCuda( cudaEventCreate( &e0 ), "cudaEventCreate" );
+        checkCuda( cudaEventCreate( &e1 ), "cudaEventCreate" );
+        checkCuda( cudaEventRecord( e0, stream ), "cudaEventRecord" );
+        gpuComputeRayKeys( eng.rayDevicePtr(), keyBuf.dataAs<std::uint64_t>(), idxBuf.dataAs<std::uint32_t>(),
+                           static_cast<int>( batch ), stream );
+        gpuRadixSortPairs( keyBuf.dataAs<std::uint64_t>(), idxBuf.dataAs<std::uint32_t>(), tempBuf.data(), tempBuf.capacity(),
+                           static_cast<int>( batch ), stream );
+        gpuGatherRays( eng.rayDevicePtr(), idxBuf.dataAs<std::uint32_t>(), sortedBuf.dataAs<RayInput>(),
+                       static_cast<int>( batch ), stream );
+        checkCuda( cudaEventRecord( e1, stream ), "cudaEventRecord" );
+        checkCuda( cudaEventSynchronize( e1 ), "cudaEventSynchronize" );
+        float ms = 0.f;
+        checkCuda( cudaEventElapsedTime( &ms, e0, e1 ), "cudaEventElapsedTime" );
+        cudaEventDestroy( e0 ); cudaEventDestroy( e1 );
+        sortMs = ms;
+    }
+    double sortedPer = timedLaunchLoop( sortedBuf.dataAs<RayInput>() );
+    eng.downloadResultsSync( results.data(), batch );
+    std::size_t hitsS = 0;
+    for ( const HitResult& h : results ) hitsS += h.hit ? 1 : 0;
+    {
+        char line[640];
+        std::snprintf( line, sizeof( line ), "gpu_sorted,%zu,%.3f,%.6f,%.3f,%.4f,%.3f,sort=keygen+cub radix+gather (events); total10=sort+10 launches",
+                       batch, sortMs, sortedPer, sortedPer * 1e6 / batch, static_cast<double>( hitsS ) / batch,
+                       sortMs + sortedPer * reps );
+        csv.row( line );
+        std::printf( "[gpusort] unsorted=%.3f ns/ray | sorted=%.3f ns/ray sort=%.3fms hits %zu/%zu\n",
+                     unsortedPer * 1e6 / batch, sortedPer * 1e6 / batch, sortMs, hitsU, hitsS );
+    }
+}
+
+// ---- Extreme-opt iter14b: engine-level sorted execution e2e ----
+static void benchSortedE2E( RTContext& ctx, RTPipeline& pipe, const std::string& outdir )
+{
+    Csv csv( outdir + "/sortede2e.csv", "scene_kind,batch,mode,wall_ms_per_query,submit_ms,gpu_ms,download_ms,hit_frac,mismatches_vs_unsorted,notes" );
+    RayEngine eng( ctx, pipe );
+    const std::size_t batch = 1048576;
+    const int reps = 5;
+
+    std::vector<float> verts;
+    const std::size_t tris = 65536;
+    verts.reserve( tris * 9 );
+    XorShift rng; rng.s = 0x4242424242ull;
+    for ( std::size_t i = 0; i < tris; ++i )
+    {
+        const float cx = rng.uniform( 0.f, 100.f ), cy = rng.uniform( 0.f, 100.f ), cz = rng.uniform( 0.f, 100.f );
+        for ( int k = 0; k < 3; ++k )
+            verts.insert( verts.end(), { cx + rng.uniform( -1.f, 1.f ), cy + rng.uniform( -1.f, 1.f ), cz + rng.uniform( -1.f, 1.f ) } );
+    }
+    RTScene scene;
+    scene.buildTriangles( ctx, verts.data(), verts.size() / 3, nullptr, 0, true );
+
+    std::vector<RayInput> rays;
+    genRandomRaysLocal( batch, -10.f, 110.f, -5.f, 110.f, rays );
+
+    std::vector<HitResult> refOut, sortedOut;
+    BatchStats stU{}, stS{};
+    double wallU = 0, wallS = 0;
+    {
+        const auto t0 = std::chrono::steady_clock::now();
+        for ( int r = 0; r < reps; ++r ) stU = eng.executeSync( scene.handle(), rays, refOut );
+        wallU = wallMs( t0 ) / reps;
+    }
+    {
+        const auto t0 = std::chrono::steady_clock::now();
+        for ( int r = 0; r < reps; ++r ) stS = eng.executeSyncSorted( scene.handle(), rays, sortedOut );
+        wallS = wallMs( t0 ) / reps;
+    }
+    std::size_t mism = 0, hits = 0;
+    for ( std::size_t i = 0; i < batch; ++i )
+    {
+        hits += refOut[i].hit ? 1 : 0;
+        if ( sortedOut[i].hit != refOut[i].hit || sortedOut[i].primId != refOut[i].primId ||
+             sortedOut[i].instanceId != refOut[i].instanceId || sortedOut[i].t != refOut[i].t ||
+             sortedOut[i].baryU != refOut[i].baryU || sortedOut[i].baryV != refOut[i].baryV )
+            ++mism;
+    }
+    {
+        char line[640];
+        std::snprintf( line, sizeof( line ), "random_soup65k,%zu,unsorted,%.3f,%.3f,%.3f,%.3f,%.4f,0,mean wall over 5; engine stats last rep", batch,
+                       wallU, stU.submitMs, stU.gpuMs, stU.downloadMs, static_cast<double>( hits ) / batch );
+        csv.row( line );
+    }
+    {
+        char line[640];
+        std::snprintf( line, sizeof( line ), "random_soup65k,%zu,gpu_sorted,%.3f,%.3f,%.3f,%.3f,%.4f,%zu,mean wall over 5; sort+launch+unpermute on GPU; results identical per ray",
+                       batch, wallS, stS.submitMs, stS.gpuMs, stS.downloadMs, static_cast<double>( hits ) / batch, mism );
+        csv.row( line );
+        std::printf( "[sortede2e] unsorted wall=%.3fms sorted wall=%.3fms mism=%zu\n", wallU, wallS, mism );
+    }
+}
+
 int main( int argc, char** argv )
 {
     const std::string mode   = argc > 1 ? argv[1] : "all";
@@ -1947,6 +2400,18 @@ int main( int argc, char** argv )
                 benchIndexed( ctx, pipe, outdir );
             if ( mode == "sorted" )
                 benchSorted( ctx, pipe, outdir );
+            if ( mode == "cachehint" )
+                benchCacheSer( ctx, pipe, outdir, false );
+            if ( mode == "ser" )
+                benchCacheSer( ctx, pipe, outdir, true );
+            if ( mode == "triorder" )
+                benchTriOrder( ctx, pipe, outdir );
+            if ( mode == "e2epin" )
+                benchE2EPin( ctx, pipe, outdir );
+            if ( mode == "gpusort" )
+                benchGpuSort( ctx, pipe, outdir );
+            if ( mode == "sortede2e" )
+                benchSortedE2E( ctx, pipe, outdir );
             if ( mode == "smoke" )
             {
                 RTScene scene;

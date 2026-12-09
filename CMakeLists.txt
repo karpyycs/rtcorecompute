@@ -51,7 +51,8 @@ add_library(rtcc STATIC
   src/buffer.cpp
   src/scene.cpp
   src/pipeline.cpp
-  src/batch.cpp)
+  src/batch.cpp
+  src/ray_sort.cu)
 target_include_directories(rtcc PUBLIC
   ${CMAKE_CURRENT_SOURCE_DIR}/include
   ${OPTIX_INCLUDE_DIR})
@@ -61,6 +62,8 @@ endif()
 if(TARGET CUDA::cuda_driver)
   target_link_libraries(rtcc PUBLIC CUDA::cuda_driver)
 endif()
+target_compile_definitions(rtcc PRIVATE CCCL_IGNORE_MSVC_TRADITIONAL_PREPROCESSOR_WARNING)
+set_target_properties(rtcc PROPERTIES CUDA_ARCHITECTURES 89)
 
 function(rtcc_add_executable name src)
   add_executable(${name} ${src})
@@ -73,6 +76,10 @@ endfunction()
 
 rtcc_add_executable(rtcc_test tests/correctness_test.cpp)
 rtcc_add_executable(rtcc_bench benchmarks/bench.cpp)
+set_source_files_properties(src/ray_sort.cu PROPERTIES COMPILE_OPTIONS "-Xcompiler=/Zc:preprocessor")
+target_link_libraries(rtcc_bench PRIVATE CUDA::cudart)
+target_compile_definitions(rtcc_bench PRIVATE CCCL_IGNORE_MSVC_TRADITIONAL_PREPROCESSOR_WARNING)
+set_target_properties(rtcc_bench PROPERTIES CUDA_ARCHITECTURES 89)
 
 # --- Phase-2 spatial query application (library + demo with CUDA baseline) ---
 add_library(rtccquery STATIC src/query_engine.cpp)

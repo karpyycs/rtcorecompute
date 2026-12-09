@@ -1,0 +1,3 @@
+variant,batch,sort_total_ms,gpu_ms_per_launch,ns_per_ray,hit_frac,total_10_launches_ms,notes
+unsorted,1048576,0,1.749997,1.669,0.3977,17.500,10-launch loop events; same ray set
+gpu_sorted,1048576,1.508,1.220506,1.164,0.3977,13.713,sort=keygen+cub radix+gather (events); total10=sort+10 launches
