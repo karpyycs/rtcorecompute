@@ -65,6 +65,8 @@ for streaming pipelines.
 | 13 | Pinned-source uploads (submit from pinned memory) | Submit 2.9-11.5 ms -> 0.04 ms; e2e wall -9-11% (DMA bandwidth itself remains; combine with double-buffer overlap for streaming pipelines) | results/e2epin.csv |
 | 14 | GPU radix sort of rays (CUB) + engine executeSyncSorted (sort, launch, un-permute on GPU) | Launch 1.43x faster sorted (1.669->1.164 ns/ray); sort cost 1.51 ms/1M rays, breakeven ~4-5 launches of the same set; single-shot e2e slower (9.2->11.4 ms), repeated-query wins. Results bit-identical per ray (18/18 tests) | results/gpusort.csv, results/sortede2e.csv |
 
+| 15 | Procedural in-kernel rays (splitmix64 from idx+seed, zero ray-buffer reads) | Only 1.03x on traversal-dominated soup - kept as scoped option for formula-generated ray sets | results/procedural.csv |
+
 Updated best-known configurations: streaming/miss-bound -> compact24+packed8
 (4.96e9 rays/s @4M); hit-heavy -> packed8 (2.51e9/s @4M, 0.399 ns/ray);
 incoherent irregular -> GPU-sorted rays (1.43x launch-only, amortizes over

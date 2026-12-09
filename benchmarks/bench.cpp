@@ -2323,6 +2323,92 @@ static void benchSortedE2E( RTContext& ctx, RTPipeline& pipe, const std::string&
     }
 }
 
+// ---- Extreme-opt iter15: procedural (in-kernel generated) rays ----
+static void benchProcedural( RTContext& ctx, RTPipeline& pipe, const std::string& outdir )
+{
+    Csv csv( outdir + "/procedural.csv", "scene_kind,batch,mode,gpu_ms_per_launch,ns_per_ray,hit_frac,implied_GBps,notes" );
+    RayEngine eng( ctx, pipe );
+    const CUstream stream = ctx.stream();
+    const std::size_t batch = 4194304;
+    const int reps = 5;
+
+    std::vector<float> verts;
+    const std::size_t tris = 65536;
+    verts.reserve( tris * 9 );
+    XorShift rng; rng.s = 0x4242424242ull;
+    for ( std::size_t i = 0; i < tris; ++i )
+    {
+        const float cx = rng.uniform( 0.f, 100.f ), cy = rng.uniform( 0.f, 100.f ), cz = rng.uniform( 0.f, 100.f );
+        for ( int k = 0; k < 3; ++k )
+            verts.insert( verts.end(), { cx + rng.uniform( -1.f, 1.f ), cy + rng.uniform( -1.f, 1.f ), cz + rng.uniform( -1.f, 1.f ) } );
+    }
+    RTScene scene;
+    scene.buildTriangles( ctx, verts.data(), verts.size() / 3, nullptr, 0, true );
+
+    // host-generated reference rays (same distribution family as procedural kernel)
+    std::vector<RayInput> rays;
+    genRandomRaysLocal( batch, -10.f, 110.f, -5.f, 110.f, rays );
+    std::vector<PackedRay24> rays24( batch );
+    for ( std::size_t i = 0; i < batch; ++i )
+        for ( int a = 0; a < 3; ++a ) { rays24[i].origin[a] = rays[i].origin[a]; rays24[i].direction[a] = rays[i].direction[a]; }
+    eng.ensureRayCapacity( batch );
+    RTBuffer packedBuf;
+    packedBuf.ensureCapacity( batch * sizeof( PackedRay24 ) );
+    packedBuf.uploadAsync( rays24.data(), batch * sizeof( PackedRay24 ), stream );
+    checkCuda( cudaStreamSynchronize( stream ), "sync" );
+
+    struct Mode { const char* name; std::uint32_t flags; std::size_t rayB; std::size_t resB; bool procedural; };
+    const Mode modes[3] = { { "compact24_packed8", 8u | 2u, 24, 8, false },
+                            { "procedural_packed8", 256u | 2u, 0, 8, true },
+                            { "procedural_full32", 256u, 0, 32, true } };
+    std::vector<Packed8Result> pk( batch );
+    std::vector<HitResult> full( batch );
+    for ( const Mode& m : modes )
+    {
+        auto launch = [&]() {
+            LaunchParams p{};
+            p.handle   = static_cast<std::uint64_t>( scene.handle() );
+            p.rays     = m.procedural ? nullptr : reinterpret_cast<const RayInput*>( packedBuf.dataAs<PackedRay24>() );
+            p.results  = eng.resultDevicePtr();
+            p.flags    = m.flags;
+            p.reserved = 12345u; // procedural seed
+            pipe.launch( stream, p, static_cast<unsigned int>( batch ) );
+        };
+        for ( int w = 0; w < 2; ++w ) launch();
+        checkCuda( cudaStreamSynchronize( stream ), "sync" );
+        cudaEvent_t e0 = nullptr, e1 = nullptr;
+        checkCuda( cudaEventCreate( &e0 ), "cudaEventCreate" );
+        checkCuda( cudaEventCreate( &e1 ), "cudaEventCreate" );
+        checkCuda( cudaEventRecord( e0, stream ), "cudaEventRecord" );
+        for ( int r = 0; r < reps; ++r ) launch();
+        checkCuda( cudaEventRecord( e1, stream ), "cudaEventRecord" );
+        checkCuda( cudaEventSynchronize( e1 ), "cudaEventSynchronize" );
+        float loopMs = 0.f;
+        checkCuda( cudaEventElapsedTime( &loopMs, e0, e1 ), "cudaEventElapsedTime" );
+        cudaEventDestroy( e0 ); cudaEventDestroy( e1 );
+        std::size_t hits = 0;
+        if ( m.resB == 8 )
+        {
+            eng.downloadPackedSync( pk.data(), batch );
+            for ( const auto& q : pk ) hits += q.packed >> 31 ? 1 : 0;
+        }
+        else
+        {
+            eng.downloadResultsSync( full.data(), batch );
+            for ( const auto& h : full ) hits += h.hit ? 1 : 0;
+        }
+        const double perLaunch = loopMs / reps;
+        const double rps = batch / ( perLaunch / 1000.0 );
+        char line[640];
+        std::snprintf( line, sizeof( line ), "random_soup65k,%zu,%s,%.6f,%.3f,%.4f,%.1f,procedural rays generated in-kernel from idx+seed (splitmix64); distribution-matched, different instances",
+                       batch, m.name, perLaunch, perLaunch * 1e6 / batch, static_cast<double>( hits ) / batch,
+                       rps * ( m.rayB + m.resB ) / 1e9 );
+        csv.row( line );
+        std::printf( "[procedural] %-22s ns/ray=%.3f hit=%.4f\n", m.name, perLaunch * 1e6 / batch,
+                     static_cast<double>( hits ) / batch );
+    }
+}
+
 int main( int argc, char** argv )
 {
     const std::string mode   = argc > 1 ? argv[1] : "all";
@@ -2412,6 +2498,8 @@ int main( int argc, char** argv )
                 benchGpuSort( ctx, pipe, outdir );
             if ( mode == "sortede2e" )
                 benchSortedE2E( ctx, pipe, outdir );
+            if ( mode == "procedural" )
+                benchProcedural( ctx, pipe, outdir );
             if ( mode == "smoke" )
             {
                 RTScene scene;

@@ -79,6 +79,9 @@ static_assert( sizeof( PackedRay24 ) == 24, "PackedRay24 layout" );
 constexpr std::uint32_t kFlagMinimalResults = 1u << 0;
 // Bit 3: compact 24B rays (origin+direction only; kernel uses tmin=0, tmax=+inf).
 constexpr std::uint32_t kFlagCompactRays = 1u << 3;
+// Bit 8: procedural rays generated in-kernel from launch index + params.reserved
+// seed (splitmix64). Ray buffer is not read. Only for formula-generated ray sets.
+constexpr std::uint32_t kFlagProceduralRays = 1u << 8;
 // Bit 5: streaming cache hints (__ldcs rays / __stcs results).
 constexpr std::uint32_t kFlagStreamingCache = 1u << 5;
 // Bit 6: optixReorder(hint) before trace (coherence-hint based grouping).

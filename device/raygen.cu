@@ -23,7 +23,26 @@ extern "C" __global__ void __raygen__rg()
     const unsigned int idx = optixGetLaunchIndex().x;
     float3 origin, dir;
     float  tmin_ = 0.0f, tmax_ = 1e30f;
-    if ( ( c_params.flags & rtcc::kFlagCompactRays ) != 0u )
+    if ( ( c_params.flags & rtcc::kFlagProceduralRays ) != 0u )
+    {
+        unsigned long long s = static_cast<unsigned long long>( c_params.reserved ) * 0x9E3779B97F4A7C15ull +
+                               static_cast<unsigned long long>( idx ) + 0x9E3779B97F4A7C15ull;
+        auto next01 = [&]() {
+            s += 0x9E3779B97F4A7C15ull;
+            unsigned long long x = s;
+            x = ( x ^ ( x >> 30 ) ) * 0xBF58476D1CE4E5B9ull;
+            x = ( x ^ ( x >> 27 ) ) * 0x94D049BB133111EBull;
+            x ^= x >> 31;
+            return static_cast<float>( x >> 40 ) * ( 1.0f / 16777216.0f );
+        };
+        origin = make_float3( -10.0f + 120.0f * next01(), -10.0f + 120.0f * next01(), -5.0f + 115.0f * next01() );
+        float dx = 2.0f * next01() - 1.0f, dy = 2.0f * next01() - 1.0f, dz = 2.0f * next01() - 1.0f;
+        const float len = sqrtf( dx * dx + dy * dy + dz * dz ) + 1e-9f;
+        dir   = make_float3( dx / len, dy / len, dz / len );
+        tmin_ = 0.0f;
+        tmax_ = 1000.0f;
+    }
+    else if ( ( c_params.flags & rtcc::kFlagCompactRays ) != 0u )
     {
         const rtcc::PackedRay24 pr = reinterpret_cast<const rtcc::PackedRay24*>( c_params.rays )[idx];
         origin = make_float3( pr.origin[0], pr.origin[1], pr.origin[2] );
