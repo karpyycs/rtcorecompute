@@ -1,0 +1,6 @@
+scene,nTri,threads,loops,reps,totalMs,msPerRep,raysPerS,triTestsPerS,avgSmMHz,triPerSmClock,triTF_at46flops,mismatches,notes
+vk_cluster_rayquery,340,4096,4,1,0.19744,0.19744,8.29822e+07,2.82139e+10,2460,0.477878,1.29784,0,Vulkan rayQuery BLAS trisat; timestamp queries; NVML clock
+vk_cluster_rayquery,21760,65536,8,2,437.858,218.929,2.39479e+06,5.21105e+10,2895,0.750008,2.39708,0,Vulkan rayQuery BLAS trisat; timestamp queries; NVML clock
+vk_cluster_rayquery,87040,65536,3,2,568.149,284.074,692101,6.02404e+10,2895,0.867018,2.77106,0,Vulkan rayQuery BLAS trisat; timestamp queries; NVML clock
+vk_cluster_rayquery,21760,65536,8,2,486.213,243.106,2.15662e+06,4.69281e+10,2895,0.675418,2.15869,0,Vulkan rayQuery BLAS trisat; timestamp queries; NVML clock
+vk_cluster_rayquery,21760,65536,8,2,599.115,299.557,1.75021e+06,3.80845e+10,2895,0.548137,1.75189,0,Vulkan rayQuery BLAS trisat; timestamp queries; NVML clock

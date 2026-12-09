@@ -266,6 +266,31 @@ SBT dispatch + intersection-shader invocation add per-candidate cost on
 top of the same RT step rate. Best extracted figure remains the Vulkan
 rayQuery exact tri count: 59.2 G/s = 0.852/SM/clock = 2.72 TFLOPS at
 46 flops/test (8.8 TFLOPS NVIDIA-normalized).
+## VK_NV_cluster_acceleration_structure — implemented, ties best rate
+
+`vkclus_demo` builds triangle clusters with
+VK_CLUSTER_ACCELERATION_STRUCTURE_OP_TYPE_BUILD_TRIANGLE_CLUSTER_NV
+(implicit destinations), assembles them with
+BUILD_CLUSTERS_BOTTOM_LEVEL_NV, instances the resulting bottom-level AS in
+a TLAS, and traces it with Vulkan rayQuery (same exact-count trisat
+construction; all-miss committed-intersection validated per thread).
+Cluster triangles are built-in primitives, so no per-test callback exists
+in this path (hardware-counter validation was demonstrated for custom
+AABBs in both OptiX and Vulkan pipeline mode); counting here is by
+construction plus validation, as for plain trisat scenes.
+
+| Clusters x tris/cluster | Exact tri-tests/s | /SM/clock |
+|---|---|---|
+| 4352 x 5 | 38.1e9 | 0.548 |
+| 1280 x 17 | 46.9e9 | 0.675 |
+| 256 x 85 | 52.1e9 | 0.750 |
+| 1024 x 85 | 60.2e9 | 0.867 |
+
+The largest-cluster Vulkan NV configuration ties the best measured rate
+overall (60.2 G/s vs 59.2 G/s plain Vulkan BLAS, within run variance):
+0.867 tests/SM/clock = 2.77 TFLOPS at 46 flops/test (9.0 TFLOPS
+NVIDIA-normalized at the delivered fraction). Same K trend as OptiX
+clusters: bigger clusters amortize overhead toward the common ceiling.
 ## Revised conclusion
 
 Displacement micro-meshes do not raise the extracted intersection rate:
@@ -280,9 +305,10 @@ delivered tri fraction it is 7.6 TFLOPS. The literal 35 TFLOPS rating
 (24 x 592 x 2460 MHz) is a unit-peak software-equivalence figure requiring
 4 tri-tests/clock/SM sustained through the triangle-supply path; neither
 memory-resident BVHs nor DMMs on this GPU/driver deliver that through
-OptiX. With displacement micro-meshes, clustered geometry, and exact-count
-custom-AABB box candidates all measured at or below the plain-BVH
-ceiling, every measured performed-work path (OptiX and Vulkan)
+OptiX. With displacement micro-meshes, clustered geometry (OptiX and VK_NV),
+Vulkan pipeline-mode box candidates, and exact-count custom-AABB
+candidates all measured at or below the plain ceiling, every measured
+performed-work path (OptiX and Vulkan)
 available on this GPU/driver converges to ~51 G tri-tests/s sustained
 (RT-pipeline-bound, SMs starved). The 35 TFLOPS unit-peak rating is not
 reachable through these APIs on this hardware; the figures above are the

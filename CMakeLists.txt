@@ -213,6 +213,19 @@ else()
   message(WARNING "glslangValidator/glslang not found: vkpeak.spv will not be built (vkpeak_demo needs it at runtime)")
 endif()
 
+# --- Vulkan NV cluster-AS saturation benchmark (rayQuery over clusters bottom-level) ---
+add_executable(vkclus_demo apps/vkclus_demo.cpp)
+target_include_directories(vkclus_demo PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/vulkan/include)
+if(RTCC_NVML_LIB_VK)
+  target_link_libraries(vkclus_demo PRIVATE ${RTCC_NVML_LIB_VK})
+endif()
+if(RTCC_GLSLANG)
+  add_dependencies(vkclus_demo vkpeak_spv)
+  add_custom_command(TARGET vkclus_demo POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_BINARY_DIR}/vkpeak.spv $<TARGET_FILE_DIR:vkclus_demo>/vkpeak.spv
+    COMMENT "Copying vkpeak.spv next to vkclus_demo")
+endif()
+
 # --- Vulkan pipeline-mode custom-AABB saturation benchmark ---
 add_executable(vkbox_demo apps/vkbox_demo.cpp)
 target_include_directories(vkbox_demo PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/vulkan/include)
