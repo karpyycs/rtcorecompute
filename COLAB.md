@@ -53,8 +53,15 @@ compare tests/SM/clock (printed by the benchmark) for the per-SM figure
 
 ## Troubleshooting
 
-- `libnvidia-ml.so not found` at link: the script symlinks it from
-  `/usr/lib/x86_64-linux-gnu/libnvidia-ml.so.1`; check `ldconfig -p | grep nvidia-ml`.
+- `libnvidia-ml.so not found` at link: CMake prefers
+  `/usr/lib64-nvidia/libnvidia-ml.so` (Colab driver runtime) and the script
+  symlinks a fallback; check `ldconfig -p | grep nvidia-ml`.
+- OptiX is **loaded at runtime, not linked**: `optixInit()` dlopens
+  `libnvoptix.so.1` and dispatches through the OptiX function table (the
+  vendored stub headers). There is intentionally no link-time OptiX library
+  to find - `ldd` on the binary should **not** list libnvoptix. Verify the
+  runtime is discoverable with `ldconfig -p | grep nvoptix` (expect
+  `/usr/lib64-nvidia/libnvoptix.so.1` on Colab).
 - OptiX errors (`OPTIX_ERROR_INVALID_VALUE` / version mismatch): driver too
   old for the vendored OptiX 9.0 headers (needs driver ≥ 560 for OptiX 9.0).
   Use the newest Colab runtime image.

@@ -139,6 +139,14 @@ endif()
 if(TARGET CUDA::cuda_driver)
   target_link_libraries(rtcc PUBLIC CUDA::cuda_driver)
 endif()
+# OptiX is loaded at RUNTIME, not linked: context.cpp includes optix_stubs.h,
+# whose inline wrappers dispatch through the OptiX function table loaded by
+# optixInit() via LoadLibrary("nvoptix.dll") / dlopen("libnvoptix.so.1").
+# There is intentionally NO link-time OptiX library (verified: the Windows
+# binary has no nvoptix import). On Linux the stub loader needs dlopen().
+if(NOT WIN32)
+  target_link_libraries(rtcc PRIVATE ${CMAKE_DL_LIBS})
+endif()
 target_compile_definitions(rtcc PRIVATE CCCL_IGNORE_MSVC_TRADITIONAL_PREPROCESSOR_WARNING)
 set_target_properties(rtcc PROPERTIES CUDA_ARCHITECTURES 89)
 
@@ -176,9 +184,15 @@ add_custom_command(TARGET spatial_query_demo POST_BUILD
 # --- RT peak saturation microbenchmark (NVML clocks) ---
 add_executable(rtpeak_demo apps/rtpeak_demo.cpp)
 target_link_libraries(rtpeak_demo PRIVATE rtcc CUDA::cudart)
-find_library(RTCC_NVML_LIB nvml PATHS ${CUDAToolkit_ROOT}/lib/x64 NO_DEFAULT_PATH)
+# NVML: prefer the driver runtime lib (/usr/lib64-nvidia/libnvidia-ml.so on
+# Colab) over CUDA stub libs; fall back to toolkit/system search.
+find_library(RTCC_NVML_LIB NAMES nvidia-ml libnvidia-ml.so
+  PATHS /usr/lib64-nvidia ${CUDAToolkit_ROOT}/lib/x64 NO_DEFAULT_PATH)
 if(NOT RTCC_NVML_LIB)
   find_library(RTCC_NVML_LIB NAMES nvidia-ml)
+endif()
+if(RTCC_NVML_LIB)
+  message(STATUS "NVML: ${RTCC_NVML_LIB}")
 endif()
 if(RTCC_NVML_LIB)
   target_link_libraries(rtpeak_demo PRIVATE ${RTCC_NVML_LIB})

@@ -14,10 +14,13 @@ if ! command -v cmake >/dev/null 2>&1 || ! command -v g++ >/dev/null 2>&1; then
   apt-get update -qq && apt-get install -y -qq cmake build-essential
 fi
 
-# NVML shared lib symlink for the linker (driver provides .so.1; CMake wants -lnvidia-ml)
-if [ ! -e /usr/local/lib/libnvidia-ml.so ] && [ -e /usr/lib/x86_64-linux-gnu/libnvidia-ml.so.1 ]; then
-  ln -sf /usr/lib/x86_64-linux-gnu/libnvidia-ml.so.1 /usr/local/lib/libnvidia-ml.so
-  ldconfig || true
+# NVML: CMake prefers /usr/lib64-nvidia/libnvidia-ml.so (Colab driver runtime).
+# Fallback symlink for other distros whose driver lib is .so.1 in the multiarch dir.
+if [ ! -e /usr/local/lib/libnvidia-ml.so ]; then
+  for cand in /usr/lib64-nvidia/libnvidia-ml.so /usr/lib/x86_64-linux-gnu/libnvidia-ml.so.1; do
+    if [ -e "$cand" ]; then ln -sf "$cand" /usr/local/lib/libnvidia-ml.so && ldconfig || true; echo "linked libnvidia-ml.so -> $cand"; break; fi
+  done
+fig || true
   echo "linked libnvidia-ml.so -> .so.1"
 fi
 
