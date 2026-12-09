@@ -130,16 +130,57 @@ delivered rate at 0.62-0.74 tests/clock/SM, i.e. the binding constraint is
 per-test node/triangle fetch and traversal-state handling inside the RT
 unit, not SM issue, memory bandwidth, or triangle arithmetic.
 
-One unexplored hardware path could in principle feed the triangle engine
-without per-triangle BVH fetches: displacement micro-meshes (OptiX 9.0
-OptixBuildInputDisplacementMicromap; max 1024 micro-tris per base triangle,
-formats in optix_types.h). It was not pursued here: the displacement-block
-encoding is undocumented in the local headers, GeForce support via the
-9.0.2 driver is unverified, and exact micro-test counting per ray is not
-provable by construction (the engine may traverse the micro-mesh
-hierarchically), so any rate claim would rest on modeling rather than
-counting. That is the recommended next spike if literal unit-peak
-extraction is required.
+## Displacement micro-meshes (DMM) — implemented and measured: no gain
+
+`RTScene::buildTrianglesDMM` builds DMM GASes (all-zero displacement amounts
+= flat subdivision; levels 0-5; formats 1/2/3; per-vertex directions (0,0,1)),
+with pipeline primitive flags += DISPLACED_MICROMESH_TRIANGLE and a
+trace-only lean module (OptiX rejects optixTraverse in DMM pipelines).
+Driver 9.0.2 warns DMM arrays are deprecated (superseded by cluster/
+mega-geometry) but builds and traces them correctly on this GeForce RTX 4060.
+Hit/miss validation passes at every level/format tested.
+
+Saturation runs (N=4096 base triangles, 65536 threads x 16 loops, lean):
+
+| Scene | ms/rep | base-tri tests/s |
+|---|---|---|
+| plain trisat (same scale, lean) | ~170-190 | 43-46e9 |
+| DMM L3 fmt1 | 200 | 21.4e9 |
+| DMM L4 fmt1 / fmt2 | 218 / 217 | 19.7e9 / 19.8e9 |
+| DMM L5 fmt2 / fmt3 | 217 / 217 | 19.8e9 / 19.8e9 |
+
+Per-base-triangle cost is flat vs subdivision level and format (within
+noise) and ~2.2x the plain triangle cost. Nominal "all micro-tris tested"
+rates (up to 2.0e13/s at L5) are therefore NOT performed work: the DMM
+engine proves misses hierarchically with O(level) bounds/micro tests per
+base triangle (a ray crosses a micro-mesh in O(resolution) tests along its
+path, never all 4^level). No exact micro-test count is provable by
+construction, so no DMM TFLOPS figure is claimed. One configuration
+(L5 + format1) is anomalous - 1000x too fast to be real work (naive formula
+claims 455 tests/SM/clock) while hit rays still hit - and is excluded.
+
+Concurrency probe: tri-heavy and DMM launches overlapped in two processes
+deliver 21.7G + 12.9G base-tests/s concurrently, less than tri-heavy solo
+(45G/s): one shared RT pipeline, no cross-unit summation.
+
+## Revised conclusion
+
+Displacement micro-meshes do not raise the extracted intersection rate:
+they add per-base-triangle traversal work while testing only a
+path-dependent subset of micro-triangles. The plain-triangle exact-count
+path remains the maximum deliverable: 51.2 G hardware ray-triangle tests/s
+sustained (plus ~59 G box tests/s estimated from GAS structure, range
+30-120 G/s for 16-64 B/node assumptions), RT-pipeline-saturated at 2895 MHz.
+In per-test-flop accounting (46/tri, 17/box) that is ~3.4 TFLOPS
+(range 2.9-4.4); normalized to NVIDIA's 592/SM/clock spec mix at the
+delivered tri fraction it is 7.6 TFLOPS. The literal 35 TFLOPS rating
+(24 x 592 x 2460 MHz) is a unit-peak software-equivalence figure requiring
+4 tri-tests/clock/SM sustained through the triangle-supply path; neither
+memory-resident BVHs nor DMMs on this GPU/driver deliver that through
+OptiX. The remaining untested hardware path is OptiX 9.0 clustered
+geometry / RTX Mega Geometry (the driver explicitly deprecates DMM arrays
+in its favour), which would need its own exact-count construction before
+any rate claim could be made.
 
 ## Reproduce
 

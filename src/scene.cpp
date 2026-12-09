@@ -147,6 +147,29 @@ void RTScene::buildGas( RTContext& ctx, bool compact )
     input.triangleArray.flags              = &primFlags;
     input.triangleArray.numSbtRecords      = 1;
     triCount_ = idxCount_ ? idxCount_ / 3 : vertCount_ / 3;
+    if ( dmmEnabled_ )
+    {
+        dmmUsage_.count            = static_cast<unsigned int>( triCount_ );
+        dmmUsage_.subdivisionLevel = dmmLevel_;
+        dmmUsage_.format           = static_cast<OptixDisplacementMicromapFormat>( dmmFormat_ );
+        OptixBuildInputDisplacementMicromap& dm = input.triangleArray.displacementMicromap;
+        dm.indexingMode                      = OPTIX_DISPLACEMENT_MICROMAP_ARRAY_INDEXING_MODE_LINEAR;
+        dm.displacementMicromapArray         = reinterpret_cast<CUdeviceptr>( dmmArrayBuf_.data() );
+        dm.displacementMicromapIndexBuffer   = 0;
+        dm.vertexDirectionsBuffer            = reinterpret_cast<CUdeviceptr>( dirBuf_.data() );
+        dm.vertexBiasAndScaleBuffer          = 0;
+        dm.triangleFlagsBuffer               = 0;
+        dm.displacementMicromapIndexOffset   = 0;
+        dm.displacementMicromapIndexStrideInBytes = 0;
+        dm.displacementMicromapIndexSizeInBytes   = 0;
+        dm.vertexDirectionFormat             = OPTIX_DISPLACEMENT_MICROMAP_DIRECTION_FORMAT_FLOAT3;
+        dm.vertexDirectionStrideInBytes      = 0;
+        dm.vertexBiasAndScaleFormat          = OPTIX_DISPLACEMENT_MICROMAP_BIAS_AND_SCALE_FORMAT_NONE;
+        dm.vertexBiasAndScaleStrideInBytes   = 0;
+        dm.triangleFlagsStrideInBytes        = 0;
+        dm.numDisplacementMicromapUsageCounts = 1;
+        dm.displacementMicromapUsageCounts   = &dmmUsage_;
+    }
 
     AccelResult r = buildAccel( ctx, input, gasBuf_, gasHandle_, compact, "GAS build", extraFlags_ );
     gasBytes_ = r.finalBytes;
@@ -201,6 +224,113 @@ void RTScene::buildTriangles( RTContext& ctx, const float* vertsXYZ, std::size_t
     buildMs_ = wallMs( t0 );
 }
 
+void RTScene::buildTrianglesDMM( RTContext& ctx, const float* vertsXYZ, std::size_t nVerts,
+                                 const float* dirsXYZ, int subdivisionLevel, unsigned int format,
+                                 bool compact )
+{
+    const auto t0 = std::chrono::steady_clock::now();
+    if ( nVerts == 0 || nVerts % 3 != 0 )
+        throw std::runtime_error( "RTScene::buildTrianglesDMM: bad vertex count (soup only)" );
+    if ( subdivisionLevel < 0 || subdivisionLevel > 5 )
+        throw std::runtime_error( "RTScene::buildTrianglesDMM: level out of [0,5]" );
+    if ( format < 1 || format > 3 )
+        throw std::runtime_error( "RTScene::buildTrianglesDMM: bad format" );
+
+    vertexBuf_.release(); indexBuf_.release(); instanceBuf_.release();
+    dmmArrayBuf_.release(); dmmValuesBuf_.release(); dmmDescBuf_.release(); dirBuf_.release();
+    gasHandle_ = 0; handle_ = 0; accelMs_ = 0.0;
+    dmmEnabled_ = false;
+    extraFlags_ = 0;
+    vertCount_  = nVerts;
+    idxCount_   = 0;
+    instCount_  = 1;
+
+    vertexBuf_.ensureCapacity( nVerts * 3 * sizeof( float ) );
+    vertexBuf_.uploadSync( vertsXYZ, nVerts * 3 * sizeof( float ) );
+
+    dirBuf_.ensureCapacity( nVerts * 3 * sizeof( float ) );
+    if ( dirsXYZ )
+    {
+        dirBuf_.uploadSync( dirsXYZ, nVerts * 3 * sizeof( float ) );
+    }
+    else
+    {
+        std::vector<float> dirs( nVerts * 3 );
+        for ( std::size_t i = 0; i < nVerts; ++i ) { dirs[i * 3 + 2] = 1.0f; }
+        dirBuf_.uploadSync( dirs.data(), dirs.size() * sizeof( float ) );
+    }
+
+    const std::size_t numDMM = nVerts / 3;
+    const std::size_t microPerBlock = ( format == 1 ) ? 64 : ( format == 2 ) ? 256 : 1024;
+    const std::size_t blockBytes    = ( format == 1 ) ? 64 : 128;
+    const std::size_t totalMicro    = std::size_t( 1 ) << ( 2 * subdivisionLevel );
+    const std::size_t blocksPer     = totalMicro > microPerBlock ? totalMicro / microPerBlock : 1;
+
+    // All-zero displacement amounts: valid for every level/format (anchors and
+    // corrections are zero), giving a flat subdivision of each base triangle.
+    const std::size_t valuesBytes = numDMM * blocksPer * blockBytes;
+    dmmValuesBuf_.ensureCapacity( valuesBytes );
+    {
+        std::vector<unsigned char> zeros( valuesBytes, 0 );
+        dmmValuesBuf_.uploadSync( zeros.data(), valuesBytes );
+    }
+    std::vector<OptixDisplacementMicromapDesc> descs( numDMM );
+    for ( std::size_t i = 0; i < numDMM; ++i )
+    {
+        descs[i].byteOffset        = static_cast<unsigned int>( i * blocksPer * blockBytes );
+        descs[i].subdivisionLevel  = static_cast<unsigned short>( subdivisionLevel );
+        descs[i].format            = static_cast<unsigned short>( format );
+    }
+    dmmDescBuf_.ensureCapacity( descs.size() * sizeof( OptixDisplacementMicromapDesc ) );
+    dmmDescBuf_.uploadSync( descs.data(), descs.size() * sizeof( OptixDisplacementMicromapDesc ) );
+
+    OptixDisplacementMicromapHistogramEntry hist{};
+    hist.count            = static_cast<unsigned int>( numDMM );
+    hist.subdivisionLevel = static_cast<unsigned int>( subdivisionLevel );
+    hist.format           = static_cast<OptixDisplacementMicromapFormat>( format );
+
+    OptixDisplacementMicromapArrayBuildInput dmmInput{};
+    dmmInput.flags                             = OPTIX_DISPLACEMENT_MICROMAP_FLAG_PREFER_FAST_TRACE;
+    dmmInput.displacementValuesBuffer          = reinterpret_cast<CUdeviceptr>( dmmValuesBuf_.data() );
+    dmmInput.perDisplacementMicromapDescBuffer = reinterpret_cast<CUdeviceptr>( dmmDescBuf_.data() );
+    dmmInput.perDisplacementMicromapDescStrideInBytes = 0;
+    dmmInput.numDisplacementMicromapHistogramEntries  = 1;
+    dmmInput.displacementMicromapHistogramEntries     = &hist;
+
+    OptixMicromapBufferSizes sizes{};
+    checkOptix( optixDisplacementMicromapArrayComputeMemoryUsage( ctx.optixContext(), &dmmInput, &sizes ),
+                "DMM array sizes" );
+    dmmArrayBuf_.ensureCapacity( sizes.outputSizeInBytes ? sizes.outputSizeInBytes : 1 );
+    RTBuffer temp;
+    temp.ensureCapacity( sizes.tempSizeInBytes ? sizes.tempSizeInBytes : 1 );
+    OptixMicromapBuffers bufs{};
+    bufs.output            = reinterpret_cast<CUdeviceptr>( dmmArrayBuf_.data() );
+    bufs.outputSizeInBytes = dmmArrayBuf_.capacity();
+    bufs.temp              = reinterpret_cast<CUdeviceptr>( temp.data() );
+    bufs.tempSizeInBytes   = temp.capacity();
+    checkOptix( optixDisplacementMicromapArrayBuild( ctx.optixContext(), ctx.stream(), &dmmInput, &bufs ),
+                "DMM array build" );
+    checkCuda( cudaStreamSynchronize( ctx.stream() ), "DMM array build sync" );
+    if ( const char* dbg = std::getenv( "RTCC_SCENE_DEBUG" ) )
+        if ( dbg[0] == '1' )
+            std::fprintf( stderr, "[scene] DMM array numDMM=%zu level=%d format=%u blocksPer=%zu array=%zuB\n",
+                          numDMM, subdivisionLevel, format, blocksPer, sizes.outputSizeInBytes );
+
+    dmmEnabled_ = true;
+    dmmLevel_   = static_cast<unsigned int>( subdivisionLevel );
+    dmmFormat_  = format;
+
+    buildGas( ctx, compact );
+
+    OptixInstance inst{};
+    const float zero[3] = { 0.0f, 0.0f, 0.0f };
+    identityInstance( inst, gasHandle_, 0, zero );
+    instanceBuf_.ensureCapacity( sizeof( OptixInstance ) );
+    instanceBuf_.uploadSync( &inst, sizeof( OptixInstance ) );
+
+    buildIas( ctx, compact );
+    buildMs_ = wallMs( t0 );
+}
 void RTScene::buildInstances( RTContext& ctx, const float* singleTriVertsXYZ,
                               const std::vector<InstanceSpec>& specs, bool compact,
                               unsigned int extraBuildFlags )

@@ -27,6 +27,9 @@ class RTPipeline
     void loadModule( RTContext& ctx, const std::string& ptxPath, int numPayloadValues = 6, int maxRegisterCount = 0 );
     // Create program groups, pipeline, stack sizes and SBT. Requires module.
     void build( RTContext& ctx );
+    // Primitive-type flags for pipeline compile options (default: triangles
+    // only). Set before loadModule() for displaced-micro-mesh scenes.
+    void setPrimitiveTypeFlags( unsigned int flags ) { primitiveTypeFlags_ = flags; }
 
     // Enqueue one launch on `stream`. Params (<=32 B) are uploaded to a reused
     // device buffer on the same stream first, then optixLaunch is called.
@@ -38,6 +41,7 @@ class RTPipeline
 
   private:
     int                    numPayloadValues_ = 6;
+    unsigned int           primitiveTypeFlags_ = OPTIX_PRIMITIVE_TYPE_FLAGS_TRIANGLE;
     int                    maxRegisterCount_ = 0;
     RTContext*             ctx_ = nullptr;
     OptixModule            module_   = nullptr;

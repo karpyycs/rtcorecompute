@@ -45,6 +45,15 @@ class RTScene
                          const std::uint32_t* indices, std::size_t nIndices, bool compact = true,
                          unsigned int extraBuildFlags = 0 );
 
+    // Triangle soup as displaced micro-mesh primitives: each base triangle
+    // gets one displacement micromap (all-zero displacement amounts, i.e. a
+    // flat subdivision) at the given level/format. dirsXYZ is per-vertex
+    // float3 displacement directions (nullptr = (0,0,1) for every vertex).
+    // format: 1=64-micro/64B, 2=256-micro/128B, 3=1024-micro/128B.
+    void buildTrianglesDMM( RTContext& ctx, const float* vertsXYZ, std::size_t nVerts,
+                            const float* dirsXYZ, int subdivisionLevel, unsigned int format,
+                            bool compact = true );
+
     // One triangle (9 floats) replicated as instances at spec translations
     // with spec.id as OptixInstance.instanceId.
     void buildInstances( RTContext& ctx, const float* singleTriVertsXYZ,
@@ -64,7 +73,11 @@ class RTScene
     OptixTraversableHandle handle() const { return handle_; }
     std::size_t            gasBytes() const { return gasBytes_; }
     std::size_t            iasBytes() const { return iasBytes_; }
-    std::size_t            geometryBytes() const { return vertexBuf_.capacity() + indexBuf_.capacity() + instanceBuf_.capacity(); }
+    std::size_t geometryBytes() const
+    {
+        return vertexBuf_.capacity() + indexBuf_.capacity() + instanceBuf_.capacity() +
+               dmmArrayBuf_.capacity() + dmmValuesBuf_.capacity() + dirBuf_.capacity();
+    }
     std::size_t            triangleCount() const { return triCount_; }
     std::size_t            instanceCount() const { return instCount_; }
     double                 buildMs() const { return buildMs_; }       // wall incl. upload+sync
@@ -76,6 +89,11 @@ class RTScene
     void buildIas( RTContext& ctx, bool compact );
 
     RTBuffer vertexBuf_, indexBuf_, gasBuf_, iasBuf_, instanceBuf_;
+    RTBuffer dmmArrayBuf_, dmmValuesBuf_, dmmDescBuf_, dirBuf_;
+    bool     dmmEnabled_ = false;
+    unsigned int dmmLevel_  = 0;
+    unsigned int dmmFormat_ = 1;
+    OptixDisplacementMicromapUsageCount dmmUsage_{};
 
     OptixTraversableHandle gasHandle_ = 0;
     OptixTraversableHandle handle_    = 0;

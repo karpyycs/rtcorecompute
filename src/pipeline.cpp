@@ -29,7 +29,8 @@ bool fileExists( const std::string& path )
     return f.good();
 }
 
-OptixPipelineCompileOptions makeCompileOptions( int numPayloadValues = 6 )
+OptixPipelineCompileOptions makeCompileOptions( int numPayloadValues = 6,
+                                                   unsigned int primitiveTypeFlags = OPTIX_PRIMITIVE_TYPE_FLAGS_TRIANGLE )
 {
     OptixPipelineCompileOptions popts{};
     popts.usesMotionBlur                   = 0;
@@ -39,7 +40,7 @@ OptixPipelineCompileOptions makeCompileOptions( int numPayloadValues = 6 )
     popts.numAttributeValues               = 2; // triangle barycentrics
     popts.exceptionFlags                   = OPTIX_EXCEPTION_FLAG_NONE;
     popts.pipelineLaunchParamsVariableName = "c_params";
-    popts.usesPrimitiveTypeFlags           = OPTIX_PRIMITIVE_TYPE_FLAGS_TRIANGLE;
+    popts.usesPrimitiveTypeFlags           = primitiveTypeFlags;
     popts.allowOpacityMicromaps            = 0;
     popts.allowClusteredGeometry           = 0;
     return popts;
@@ -101,7 +102,7 @@ void RTPipeline::loadModule( RTContext& ctx, const std::string& ptxPath, int num
 
     OptixModuleCompileOptions mopts{};
     mopts.maxRegisterCount = static_cast<unsigned int>( maxRegisterCount_ );
-    OptixPipelineCompileOptions popts = makeCompileOptions( numPayloadValues_ );
+    OptixPipelineCompileOptions popts = makeCompileOptions( numPayloadValues_, primitiveTypeFlags_ );
 
     char   log[16384];
     size_t logSize = sizeof( log );
@@ -143,7 +144,7 @@ void RTPipeline::build( RTContext& ctx )
         std::fprintf( stderr, "[optix groups] %s\n", log );
     checkOptix( r, "optixProgramGroupCreate" );
 
-    OptixPipelineCompileOptions popts = makeCompileOptions( numPayloadValues_ );
+    OptixPipelineCompileOptions popts = makeCompileOptions( numPayloadValues_, primitiveTypeFlags_ );
     OptixPipelineLinkOptions    lopts{};
     lopts.maxTraceDepth = 1;
 
