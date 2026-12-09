@@ -17,3 +17,6 @@ cuda_bruteforce,131072,32768,0.8193,51.3791,1.1901,53.3885,0.675308,Moller-Trumb
 rt_full,131072,32768,0.6154,0.507904,0.4118,2.0795,0.675308,persistent scene; submit incl upload enqueue (engine stats)
 rt_minimal,131072,32768,0.4172,0.515072,0.2439,1.2332,0.675308,16B results; barycentrics dropped
 cuda_bruteforce,131072,32768,0.6625,52.3889,1.1928,54.2442,0.675308,Moller-Trumbore all-tris-per-ray on SMs; wall phases
+rt_full,131072,32768,0.9473,0.57856,0.4043,2.5366,0.675308,persistent scene; submit incl upload enqueue (engine stats)
+rt_minimal,131072,32768,0.4016,0.571392,0.2448,1.2023,0.675308,16B results; barycentrics dropped
+cuda_bruteforce,131072,32768,0.6777,51.7124,1.1608,53.5509,0.675308,Moller-Trumbore all-tris-per-ray on SMs; wall phases
