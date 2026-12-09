@@ -213,6 +213,31 @@ else()
   message(WARNING "glslangValidator/glslang not found: vkpeak.spv will not be built (vkpeak_demo needs it at runtime)")
 endif()
 
+# --- Vulkan pipeline-mode custom-AABB saturation benchmark ---
+add_executable(vkbox_demo apps/vkbox_demo.cpp)
+target_include_directories(vkbox_demo PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/vulkan/include)
+if(RTCC_NVML_LIB_VK)
+  target_link_libraries(vkbox_demo PRIVATE ${RTCC_NVML_LIB_VK})
+endif()
+if(RTCC_GLSLANG)
+  foreach(vkstage rgen rmiss rchit rint)
+    add_custom_command(
+      OUTPUT ${CMAKE_BINARY_DIR}/vkbox.${vkstage}.spv
+      COMMAND ${RTCC_GLSLANG} -V --target-env vulkan1.3 -S ${vkstage} ${CMAKE_CURRENT_SOURCE_DIR}/apps/vkbox.${vkstage} -o ${CMAKE_BINARY_DIR}/vkbox.${vkstage}.spv
+      DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/apps/vkbox.${vkstage}
+      COMMENT "Compiling vkbox.${vkstage} to SPIR-V"
+      VERBATIM)
+  endforeach()
+  add_custom_target(vkbox_spv ALL DEPENDS ${CMAKE_BINARY_DIR}/vkbox.rgen.spv ${CMAKE_BINARY_DIR}/vkbox.rmiss.spv ${CMAKE_BINARY_DIR}/vkbox.rchit.spv ${CMAKE_BINARY_DIR}/vkbox.rint.spv)
+  add_dependencies(vkbox_demo vkbox_spv)
+  add_custom_command(TARGET vkbox_demo POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_BINARY_DIR}/vkbox.rgen.spv $<TARGET_FILE_DIR:vkbox_demo>/vkbox.rgen.spv
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_BINARY_DIR}/vkbox.rmiss.spv $<TARGET_FILE_DIR:vkbox_demo>/vkbox.rmiss.spv
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_BINARY_DIR}/vkbox.rchit.spv $<TARGET_FILE_DIR:vkbox_demo>/vkbox.rchit.spv
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_BINARY_DIR}/vkbox.rint.spv $<TARGET_FILE_DIR:vkbox_demo>/vkbox.rint.spv
+    COMMENT "Copying vkbox SPIR-V next to vkbox_demo")
+endif()
+
 # --- Research apps (RT-as-computation experiments) ---
 foreach(app pointloc_demo extremum_demo nn_demo encoding_demo nn2_demo payload_demo pointpayload_demo pointfield_demo chase_demo twobounce_demo chase2_demo peelk_demo bfs_demo)
   add_executable(${app} apps/${app}.cpp src/cuda_query.cu src/extremum_kernel.cu src/nn_kernel.cu)

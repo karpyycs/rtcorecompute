@@ -245,6 +245,27 @@ order: 21% of the nominal 4/clock tri peak. Best extracted figure across
 all measured paths is now the Vulkan exact count: 59.2 G tri-tests/s at
 2895 MHz = 2.72 TFLOPS at 46 flops/test (8.8 TFLOPS under NVIDIA
 592/SM/clock normalization at the delivered fraction).
+## Vulkan pipeline mode (custom AABBs) — hardware-counter validated, same ceiling
+
+`vkbox_demo` uses the Vulkan ray tracing *pipeline* (traceRayEXT) with a
+custom-AABB BLAS and a PROCEDURAL hit group. The intersection shader
+atomically increments a global counter when push-constant counting is
+enabled, giving hardware-counter validation in this driver path too:
+3,145,728 candidates reproduced exactly (4096 threads x 4 loops x 64 AABBs
+x 3 launches, PASS). Saturation (counting off):
+
+| AABBs/ray | Candidates/s | /SM/clock |
+|---|---|---|
+| 1024 | 44.9e9 | 0.638 (at 2880 MHz: 0.629-0.638) |
+| 16384 | 44.1e9 | 0.638 |
+| 262144 | 41.8e9 | 0.605 |
+
+Pipeline-mode box candidates are *slower* per performed test than both
+OptiX box candidates (48.7 G/s) and Vulkan rayQuery triangles (59.2 G/s):
+SBT dispatch + intersection-shader invocation add per-candidate cost on
+top of the same RT step rate. Best extracted figure remains the Vulkan
+rayQuery exact tri count: 59.2 G/s = 0.852/SM/clock = 2.72 TFLOPS at
+46 flops/test (8.8 TFLOPS NVIDIA-normalized).
 ## Revised conclusion
 
 Displacement micro-meshes do not raise the extracted intersection rate:
