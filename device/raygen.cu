@@ -26,9 +26,39 @@ extern "C" __global__ void __raygen__rg()
     unsigned int p0 = 0u, p1 = rtcc::kNoId, p2 = rtcc::kNoId, p3 = 0u, p4 = 0u, p5 = 0u;
     const float3 origin = make_float3( r.origin[0], r.origin[1], r.origin[2] );
     const float3 dir    = make_float3( r.direction[0], r.direction[1], r.direction[2] );
-    optixTrace( c_params.handle, origin, dir, r.tmin, r.tmax, 0.0f, 0xFFu,
-                OPTIX_RAY_FLAG_NONE, 0u, 0u, 0u, p0, p1, p2, p3, p4, p5 );
+    if ( ( c_params.flags & rtcc::kFlagHitObject ) != 0u )
+    {
+        optixTraverse( c_params.handle, origin, dir, r.tmin, r.tmax, 0.0f, 0xFFu,
+                       OPTIX_RAY_FLAG_NONE, 0u, 0u, 0u );
+        if ( optixHitObjectIsHit() )
+        {
+            p0 = 1u;
+            p1 = optixHitObjectGetPrimitiveIndex();
+            p2 = optixHitObjectGetInstanceId();
+            p3 = __float_as_uint( optixHitObjectGetRayTmax() );
+            const float2 b = optixHitObjectGetTriangleBarycentrics();
+            p4 = __float_as_uint( b.x );
+            p5 = __float_as_uint( b.y );
+        }
+        else
+        {
+            p0 = 0u; p1 = rtcc::kNoId; p2 = rtcc::kNoId; p3 = __float_as_uint( -1.0f );
+        }
+    }
+    else
+    {
+        optixTrace( c_params.handle, origin, dir, r.tmin, r.tmax, 0.0f, 0xFFu,
+                    OPTIX_RAY_FLAG_NONE, 0u, 0u, 0u, p0, p1, p2, p3, p4, p5 );
+    }
 
+    if ( ( c_params.flags & rtcc::kFlagPacked8 ) != 0u )
+    {
+        rtcc::Packed8Result pk{};
+        pk.packed = ( p0 != 0u ) ? ( 0x80000000u | ( p1 & 0x7FFFFFFFu ) ) : 0u;
+        pk.t      = __uint_as_float( p3 );
+        reinterpret_cast<rtcc::Packed8Result*>( c_params.results )[idx] = pk;
+        return;
+    }
     if ( ( c_params.flags & rtcc::kFlagMinimalResults ) != 0u )
     {
         rtcc::MinimalResult m{};

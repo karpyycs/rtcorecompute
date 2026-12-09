@@ -61,6 +61,7 @@ class RayEngine
     void        uploadRaysAsync( const RayInput* hostRays, std::size_t count, cudaStream_t stream );
     void        launchBatch( OptixTraversableHandle handle, std::size_t count, cudaStream_t stream, std::uint32_t flags = 0 );
     void        downloadMinimalSync( MinimalResult* hostOut, std::size_t count );
+    void        downloadPackedSync( Packed8Result* hostOut, std::size_t count );
     void        downloadResultsSync( HitResult* hostOut, std::size_t count );
 
     const BatchStats& lastStats() const { return lastStats_; }

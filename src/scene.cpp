@@ -25,11 +25,11 @@ struct AccelResult
 
 // Build one acceleration structure (and compact it if requested and smaller).
 AccelResult buildAccel( RTContext& ctx, const OptixBuildInput& input, RTBuffer& outBuf,
-                        OptixTraversableHandle& outHandle, bool compact, const char* what )
+                        OptixTraversableHandle& outHandle, bool compact, const char* what, unsigned int extraBuildFlags )
 {
     OptixAccelBuildOptions opts{};
     opts.operation  = OPTIX_BUILD_OPERATION_BUILD;
-    opts.buildFlags = compact ? OPTIX_BUILD_FLAG_ALLOW_COMPACTION : 0u;
+    opts.buildFlags = ( compact ? OPTIX_BUILD_FLAG_ALLOW_COMPACTION : 0u ) | extraBuildFlags;
 
     OptixAccelBufferSizes sizes{};
     checkOptix( optixAccelComputeMemoryUsage( ctx.optixContext(), &opts, &input, 1, &sizes ), what );
@@ -135,7 +135,7 @@ void RTScene::buildGas( RTContext& ctx, bool compact )
     input.triangleArray.numSbtRecords      = 1;
     triCount_ = idxCount_ ? idxCount_ / 3 : vertCount_ / 3;
 
-    AccelResult r = buildAccel( ctx, input, gasBuf_, gasHandle_, compact, "GAS build" );
+    AccelResult r = buildAccel( ctx, input, gasBuf_, gasHandle_, compact, "GAS build", extraFlags_ );
     gasBytes_ = r.finalBytes;
     accelMs_ += r.gpuMs;
 }
@@ -148,13 +148,14 @@ void RTScene::buildIas( RTContext& ctx, bool compact )
     input.instanceArray.numInstances      = static_cast<unsigned int>( instCount_ );
     input.instanceArray.instanceStride    = 0;
 
-    AccelResult r = buildAccel( ctx, input, iasBuf_, handle_, compact, "IAS build" );
+    AccelResult r = buildAccel( ctx, input, iasBuf_, handle_, compact, "IAS build", extraFlags_ );
     iasBytes_ = r.finalBytes;
     accelMs_ += r.gpuMs;
 }
 
 void RTScene::buildTriangles( RTContext& ctx, const float* vertsXYZ, std::size_t nVerts,
-                              const std::uint32_t* indices, std::size_t nIndices, bool compact )
+                              const std::uint32_t* indices, std::size_t nIndices, bool compact,
+                              unsigned int extraBuildFlags )
 {
     const auto t0 = std::chrono::steady_clock::now();
     if ( nVerts == 0 || ( nVerts % 3 != 0 && indices == nullptr ) )
@@ -162,6 +163,7 @@ void RTScene::buildTriangles( RTContext& ctx, const float* vertsXYZ, std::size_t
 
     vertexBuf_.release(); indexBuf_.release(); instanceBuf_.release();
     gasHandle_ = 0; handle_ = 0; accelMs_ = 0.0;
+    extraFlags_ = extraBuildFlags;
     vertCount_ = nVerts;
     idxCount_  = indices ? nIndices : 0;
     instCount_ = 1;
@@ -187,7 +189,8 @@ void RTScene::buildTriangles( RTContext& ctx, const float* vertsXYZ, std::size_t
 }
 
 void RTScene::buildInstances( RTContext& ctx, const float* singleTriVertsXYZ,
-                              const std::vector<InstanceSpec>& specs, bool compact )
+                              const std::vector<InstanceSpec>& specs, bool compact,
+                              unsigned int extraBuildFlags )
 {
     const auto t0 = std::chrono::steady_clock::now();
     if ( specs.empty() )
@@ -195,6 +198,7 @@ void RTScene::buildInstances( RTContext& ctx, const float* singleTriVertsXYZ,
 
     vertexBuf_.release(); indexBuf_.release(); instanceBuf_.release();
     gasHandle_ = 0; handle_ = 0; accelMs_ = 0.0;
+    extraFlags_ = extraBuildFlags;
     vertCount_ = 3;
     idxCount_  = 0;
     instCount_ = specs.size();

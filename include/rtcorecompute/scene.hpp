@@ -39,12 +39,17 @@ class RTScene
     // Flat triangle mesh. vertsXYZ: nVerts*3 floats. indices may be nullptr
     // (non-indexed triangle soup, nVerts divisible by 3).
     void buildTriangles( RTContext& ctx, const float* vertsXYZ, std::size_t nVerts,
-                         const std::uint32_t* indices, std::size_t nIndices, bool compact = true );
+                         const std::uint32_t* indices, std::size_t nIndices, bool compact = true,
+                         unsigned int extraBuildFlags = 0 );
 
     // One triangle (9 floats) replicated as instances at spec translations
     // with spec.id as OptixInstance.instanceId.
     void buildInstances( RTContext& ctx, const float* singleTriVertsXYZ,
-                         const std::vector<InstanceSpec>& specs, bool compact = true );
+                         const std::vector<InstanceSpec>& specs, bool compact = true,
+                         unsigned int extraBuildFlags = 0 );
+
+    // Raw GAS handle (skips the IAS level; valid for flat scenes, instanceId==0).
+    OptixTraversableHandle gasHandle() const { return gasHandle_; }
 
     OptixTraversableHandle handle() const { return handle_; }
     std::size_t            gasBytes() const { return gasBytes_; }
@@ -72,6 +77,7 @@ class RTScene
     std::size_t            idxCount_  = 0; // 0 = non-indexed
     double                 buildMs_   = 0.0;
     double                 accelMs_   = 0.0;
+    unsigned int           extraFlags_ = 0;
 };
 
 } // namespace rtcc

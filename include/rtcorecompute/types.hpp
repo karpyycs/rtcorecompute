@@ -59,7 +59,22 @@ struct alignas( 16 ) MinimalResult
 };
 static_assert( sizeof( MinimalResult ) == 16, "MinimalResult layout" );
 
+// Packed result (8 B/ray): packed = hit<<31 | primId (31 bits); t as float.
+// On miss packed==0. instanceId is NOT stored (see kFlagPacked8).
+struct alignas( 8 ) Packed8Result
+{
+    std::uint32_t packed;
+    float         t;
+};
+static_assert( sizeof( Packed8Result ) == 8, "Packed8Result layout" );
+
 constexpr std::uint32_t kFlagMinimalResults = 1u << 0;
+// Bit 1: packed-8B results (hit<<31 | primId[30:0], t). Drops instanceId and
+// barycentrics: only valid for flat-scene prim-only consumers. Checked first.
+constexpr std::uint32_t kFlagPacked8 = 1u << 1;
+// Bit 2: hit-object trace (DISABLE_CLOSESTHIT, no payload round-trip;
+// closest-hit program bound in pipeline but skipped by this path).
+constexpr std::uint32_t kFlagHitObject = 1u << 2;
 
 constexpr std::uint32_t kNoId = 0xFFFFFFFFu;
 

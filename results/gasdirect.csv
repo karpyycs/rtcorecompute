@@ -1,0 +1,9 @@
+scene_kind,tris,handle_type,workload,batch,gpu_ms_per_launch,ns_per_ray,hit_frac,notes
+grid256_131k,131072,ias,aimed,1048576,0.481280,0.459,1.0000,10 reps events; same rays both handles
+grid256_131k,131072,gas_direct,aimed,1048576,0.540326,0.515,1.0000,10 reps events; same rays both handles
+grid256_131k,131072,ias,incoherent_random,1048576,0.392704,0.375,0.4123,10 reps events; same rays both handles
+grid256_131k,131072,gas_direct,incoherent_random,1048576,0.442573,0.422,0.4123,10 reps events; same rays both handles
+grid512_524k,524288,ias,aimed,1048576,0.551907,0.526,1.0000,10 reps events; same rays both handles
+grid512_524k,524288,gas_direct,aimed,1048576,0.583536,0.557,1.0000,10 reps events; same rays both handles
+grid512_524k,524288,ias,incoherent_random,1048576,0.504218,0.481,0.4513,10 reps events; same rays both handles
+grid512_524k,524288,gas_direct,incoherent_random,1048576,0.462806,0.441,0.4513,10 reps events; same rays both handles

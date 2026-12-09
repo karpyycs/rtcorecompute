@@ -1,0 +1,13 @@
+scene_kind,workload,mode,batch,gpu_ms_per_launch,ns_per_ray,hit_frac,mismatches_vs_payload,notes
+grid256_131k,aimed,payload_full,1048576,0.449024,0.428,1.0000,0,10 reps events; no-payload hit-object trace
+grid256_131k,aimed,hitobj_full,1048576,0.477475,0.455,1.0000,0,10 reps events; no-payload hit-object trace
+grid256_131k,aimed,hitobj_minimal,1048576,0.442573,0.422,1.0000,0,10 reps events; no-payload hit-object trace
+grid256_131k,incoherent_random,payload_full,1048576,0.419635,0.400,0.4123,0,10 reps events; no-payload hit-object trace
+grid256_131k,incoherent_random,hitobj_full,1048576,0.393597,0.375,0.4123,0,10 reps events; no-payload hit-object trace
+grid256_131k,incoherent_random,hitobj_minimal,1048576,0.355005,0.339,0.4123,0,10 reps events; no-payload hit-object trace
+random_soup65k,aimed,payload_full,1048576,0.778035,0.742,1.0000,0,10 reps events; no-payload hit-object trace
+random_soup65k,aimed,hitobj_full,1048576,0.766874,0.731,1.0000,0,10 reps events; no-payload hit-object trace
+random_soup65k,aimed,hitobj_minimal,1048576,0.811418,0.774,1.0000,0,10 reps events; no-payload hit-object trace
+random_soup65k,incoherent_random,payload_full,1048576,1.384013,1.320,0.3977,0,10 reps events; no-payload hit-object trace
+random_soup65k,incoherent_random,hitobj_full,1048576,1.305702,1.245,0.3977,0,10 reps events; no-payload hit-object trace
+random_soup65k,incoherent_random,hitobj_minimal,1048576,1.281101,1.222,0.3977,0,10 reps events; no-payload hit-object trace

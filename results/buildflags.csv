@@ -1,0 +1,25 @@
+scene_kind,tris,variant,build_wall_ms,accel_gpu_ms,gas_bytes,workload,batch,gpu_ms_per_launch,ns_per_ray,hit_frac,notes
+grid512,524288,default,9.505,4.964,10170624,aimed,1048576,0.526677,0.502,1.0000,compacted GAS
+grid512,524288,default,9.505,4.964,10170624,incoherent_random,1048576,0.430080,0.410,0.4513,compacted GAS
+grid512,524288,fast_trace,6.833,2.199,10132864,aimed,1048576,0.522581,0.498,1.0000,compacted GAS
+grid512,524288,fast_trace,6.833,2.199,10132864,incoherent_random,1048576,0.431445,0.411,0.4513,compacted GAS
+grid512,524288,fast_trace_randvert,7.243,2.318,12230016,aimed,1048576,0.523264,0.499,1.0000,compacted GAS
+grid512,524288,fast_trace_randvert,7.243,2.318,12230016,incoherent_random,1048576,0.427627,0.408,0.4513,compacted GAS
+grid512,524288,fast_build,6.934,2.013,25590400,aimed,1048576,0.578901,0.552,1.0000,compacted GAS
+grid512,524288,fast_build,6.934,2.013,25590400,incoherent_random,1048576,0.529749,0.505,0.4513,compacted GAS
+grid256_131k,131072,default,3.804,1.529,2633984,aimed,1048576,0.468907,0.447,1.0000,compacted GAS
+grid256_131k,131072,default,3.804,1.529,2633984,incoherent_random,1048576,0.596192,0.569,0.4123,compacted GAS
+grid256_131k,131072,fast_trace,2.493,0.712,2623360,aimed,1048576,0.453515,0.433,1.0000,compacted GAS
+grid256_131k,131072,fast_trace,2.493,0.712,2623360,incoherent_random,1048576,0.644437,0.615,0.4123,compacted GAS
+grid256_131k,131072,fast_trace_randvert,2.772,0.703,3147648,aimed,1048576,0.399019,0.381,1.0000,compacted GAS
+grid256_131k,131072,fast_trace_randvert,2.772,0.703,3147648,incoherent_random,1048576,0.353280,0.337,0.4123,compacted GAS
+grid256_131k,131072,fast_build,2.176,0.555,6308224,aimed,1048576,0.389739,0.372,1.0000,compacted GAS
+grid256_131k,131072,fast_build,2.176,0.555,6308224,incoherent_random,1048576,0.348768,0.333,0.4123,compacted GAS
+random_soup65k,65536,default,1.829,0.596,3226752,aimed,1048576,0.645013,0.615,1.0000,compacted GAS
+random_soup65k,65536,default,1.829,0.596,3226752,incoherent_random,1048576,1.181355,1.127,0.3977,compacted GAS
+random_soup65k,65536,fast_trace,1.928,0.649,3445888,aimed,1048576,0.656725,0.626,1.0000,compacted GAS
+random_soup65k,65536,fast_trace,1.928,0.649,3445888,incoherent_random,1048576,1.343147,1.281,0.3977,compacted GAS
+random_soup65k,65536,fast_trace_randvert,2.006,0.647,3708032,aimed,1048576,0.656981,0.627,1.0000,compacted GAS
+random_soup65k,65536,fast_trace_randvert,2.006,0.647,3708032,incoherent_random,1048576,1.202517,1.147,0.3977,compacted GAS
+random_soup65k,65536,fast_build,2.206,0.421,3185792,aimed,1048576,0.742059,0.708,1.0000,compacted GAS
+random_soup65k,65536,fast_build,2.206,0.421,3185792,incoherent_random,1048576,1.594709,1.521,0.3977,compacted GAS

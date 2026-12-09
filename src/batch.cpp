@@ -53,6 +53,11 @@ void RayEngine::downloadMinimalSync( MinimalResult* hostOut, std::size_t count )
     results_.downloadSync( hostOut, count * sizeof( MinimalResult ) );
 }
 
+void RayEngine::downloadPackedSync( Packed8Result* hostOut, std::size_t count )
+{
+    results_.downloadSync( hostOut, count * sizeof( Packed8Result ) );
+}
+
 RayEngine::Submission RayEngine::submit( OptixTraversableHandle handle, const RayInput* hostRays, std::size_t count, std::uint32_t flags )
 {
     if ( inFlight_ )
