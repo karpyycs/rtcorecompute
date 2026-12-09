@@ -1,0 +1,3 @@
+scene_kind,workload,order,batch,sort_host_ms,gpu_ms_per_launch,ns_per_ray,hit_frac,notes
+random_soup65k,incoherent_random,original,1048576,0.000,1.378813,1.315,0.3977,same ray set; sorted=(dir octant, origin Morton)
+random_soup65k,incoherent_random,sorted,1048576,106.271,0.829645,0.791,0.3977,same ray set; sorted=(dir octant, origin Morton)

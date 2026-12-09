@@ -1,0 +1,10 @@
+workload,batch,mode,submit_ms,gpu_ms,download_ms,total_ms,primary_ms_per_1m_rays,hit_frac,notes
+coherent_hit,1048576,full32,3.368,3.843,2.716,6.590,6.284,1.0000,engine stats last of 5 executeSync (upload+launch+download)
+coherent_hit,1048576,minimal16,2.872,3.306,1.679,5.000,4.769,1.0000,engine stats last of 5 executeSyncMinimal
+coherent_hit,1048576,packed8,2.801,3.243,0.725,4.040,3.853,1.0000,engine stats last of 5 executeSyncPacked8 (flat prim-only)
+incoherent_random,1048576,full32,2.974,3.838,2.701,6.555,6.251,0.4123,engine stats last of 5 executeSync (upload+launch+download)
+incoherent_random,1048576,minimal16,2.797,3.135,1.375,4.581,4.369,0.4123,engine stats last of 5 executeSyncMinimal
+incoherent_random,1048576,packed8,2.954,3.480,0.858,4.352,4.150,0.4123,engine stats last of 5 executeSyncPacked8 (flat prim-only)
+coherent_miss,4194304,full32,11.445,12.577,10.808,23.457,5.593,0.0000,engine stats last of 5 executeSync (upload+launch+download)
+coherent_miss,4194304,minimal16,11.309,12.179,5.543,17.795,4.243,0.0000,engine stats last of 5 executeSyncMinimal
+coherent_miss,4194304,packed8,11.603,12.443,2.867,15.328,3.655,0.0000,engine stats last of 5 executeSyncPacked8 (flat prim-only)

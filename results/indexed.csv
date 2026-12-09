@@ -1,0 +1,5 @@
+geometry_kind,tris,vertex_count,gas_bytes,geometry_bytes,workload,batch,gpu_ms_per_launch,ns_per_ray,hit_frac,notes
+soup,131072,393216,2633984,4718672,aimed,1048576,0.480051,0.458,1.0000,10 reps events; grid256 same triangles
+soup,131072,393216,2633984,4718672,incoherent_random,1048576,0.397578,0.379,0.4123,10 reps events; grid256 same triangles
+indexed,131072,66049,2633984,2365532,aimed,1048576,0.451363,0.430,1.0000,10 reps events; grid256 same triangles
+indexed,131072,66049,2633984,2365532,incoherent_random,1048576,0.399258,0.381,0.4123,10 reps events; grid256 same triangles

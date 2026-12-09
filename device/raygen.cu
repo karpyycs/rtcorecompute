@@ -21,14 +21,27 @@ extern "C" __constant__ LaunchParams c_params;
 extern "C" __global__ void __raygen__rg()
 {
     const unsigned int idx = optixGetLaunchIndex().x;
-    const rtcc::RayInput r = c_params.rays[idx];
+    float3 origin, dir;
+    float  tmin_ = 0.0f, tmax_ = 1e30f;
+    if ( ( c_params.flags & rtcc::kFlagCompactRays ) != 0u )
+    {
+        const rtcc::PackedRay24 pr = reinterpret_cast<const rtcc::PackedRay24*>( c_params.rays )[idx];
+        origin = make_float3( pr.origin[0], pr.origin[1], pr.origin[2] );
+        dir    = make_float3( pr.direction[0], pr.direction[1], pr.direction[2] );
+    }
+    else
+    {
+        const rtcc::RayInput r = c_params.rays[idx];
+        origin = make_float3( r.origin[0], r.origin[1], r.origin[2] );
+        dir    = make_float3( r.direction[0], r.direction[1], r.direction[2] );
+        tmin_  = r.tmin;
+        tmax_  = r.tmax;
+    }
 
     unsigned int p0 = 0u, p1 = rtcc::kNoId, p2 = rtcc::kNoId, p3 = 0u, p4 = 0u, p5 = 0u;
-    const float3 origin = make_float3( r.origin[0], r.origin[1], r.origin[2] );
-    const float3 dir    = make_float3( r.direction[0], r.direction[1], r.direction[2] );
     if ( ( c_params.flags & rtcc::kFlagHitObject ) != 0u )
     {
-        optixTraverse( c_params.handle, origin, dir, r.tmin, r.tmax, 0.0f, 0xFFu,
+        optixTraverse( c_params.handle, origin, dir, tmin_, tmax_, 0.0f, 0xFFu,
                        OPTIX_RAY_FLAG_NONE, 0u, 0u, 0u );
         if ( optixHitObjectIsHit() )
         {
@@ -47,7 +60,7 @@ extern "C" __global__ void __raygen__rg()
     }
     else
     {
-        optixTrace( c_params.handle, origin, dir, r.tmin, r.tmax, 0.0f, 0xFFu,
+        optixTrace( c_params.handle, origin, dir, tmin_, tmax_, 0.0f, 0xFFu,
                     OPTIX_RAY_FLAG_NONE, 0u, 0u, 0u, p0, p1, p2, p3, p4, p5 );
     }
 

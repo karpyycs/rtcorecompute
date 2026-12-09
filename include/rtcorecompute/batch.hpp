@@ -53,6 +53,8 @@ class RayEngine
     BatchStats executeSync( OptixTraversableHandle handle, const std::vector<RayInput>& rays, std::vector<HitResult>& out );
     // Minimal-mode variant: results are MinimalResult (16 B/ray, no barycentrics).
     BatchStats executeSyncMinimal( OptixTraversableHandle handle, const std::vector<RayInput>& rays, std::vector<MinimalResult>& out );
+    // Packed-8B variant (flat-scene prim-only consumers; drops instanceId/bary).
+    BatchStats executeSyncPacked8( OptixTraversableHandle handle, const std::vector<RayInput>& rays, std::vector<Packed8Result>& out );
 
     // Device-resident fast path (benchmarks): explicit buffer management.
     void        ensureRayCapacity( std::size_t rays, bool minimal = false );

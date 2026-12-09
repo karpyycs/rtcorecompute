@@ -1,0 +1,10 @@
+workload,batch,mode,gpu_ms_per_launch,ns_per_ray,hit_frac,mismatches_vs_full,implied_GBps,ray_bytes,result_bytes,notes
+coherent_miss,4194304,std32_minimal16,0.906650,0.216,0.0000,0,222.1,32,16,compact rays: tmin=0 tmax=inf in-kernel
+coherent_miss,4194304,compact24_minimal16,0.933862,0.223,0.0000,0,179.7,24,16,compact rays: tmin=0 tmax=inf in-kernel
+coherent_miss,4194304,compact24_packed8,0.876749,0.209,0.0000,0,153.1,24,8,compact rays: tmin=0 tmax=inf in-kernel
+coherent_hit,4194304,std32_minimal16,1.661338,0.396,1.0000,0,121.2,32,16,compact rays: tmin=0 tmax=inf in-kernel
+coherent_hit,4194304,compact24_minimal16,1.565696,0.373,1.0000,0,107.2,24,16,compact rays: tmin=0 tmax=inf in-kernel
+coherent_hit,4194304,compact24_packed8,1.639130,0.391,1.0000,0,81.9,24,8,compact rays: tmin=0 tmax=inf in-kernel
+coherent_hit,1048576,std32_minimal16,0.387661,0.370,1.0000,0,129.8,32,16,compact rays: tmin=0 tmax=inf in-kernel
+coherent_hit,1048576,compact24_minimal16,0.385434,0.368,1.0000,0,108.8,24,16,compact rays: tmin=0 tmax=inf in-kernel
+coherent_hit,1048576,compact24_packed8,0.377037,0.360,1.0000,0,89.0,24,8,compact rays: tmin=0 tmax=inf in-kernel

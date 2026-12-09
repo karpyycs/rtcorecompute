@@ -1,0 +1,59 @@
+# REPORT_EXTREME.md — RTCoreCompute extreme-optimization iterations (on v0.2)
+
+Tags v0.1/v0.2 preserved. Each iteration: one factor, before/after bench,
+correctness re-verified (`rtcc_test` 17/17 PASS after every keeper). Regressed
+or neutral changes were reverted; their measurements stay in `results/`.
+
+## Profiling baseline (v0.2, re-confirmed)
+
+- Large launches are memory/traversal bound, not launch bound: hit@4M
+  DRAM 58% / SM 28%, L2 traffic 670 MB; miss@4M DRAM 94% (pure streaming).
+- Raygen uses 112 regs/thread (OptiX-managed; `maxRegisterCount` cap has zero
+  effect — tested, iter9), capping occupancy at ~31% warps.
+- Launch submission floor ≈23 µs (optixLaunch itself; params transmit is not
+  the cost — Phase-2 experiment).
+
+## Iterations
+
+| # | Change | Verdict | Evidence |
+|---|---|---|---|
+| 1 | GAS build flags: PREFER_FAST_TRACE / +ALLOW_RANDOM_VERTEX_ACCESS / PREFER_FAST_BUILD | **Rejected** — no reliable gain; fast_build worse (2.5× GAS on grids, slowest traversal on soup) | `results/buildflags.csv` |
+| 2 | GAS-direct traversal (skip IAS level, flat scenes) | **Rejected** — IAS equal/better in 3 of 4 configs | `results/gasdirect.csv` |
+| 3 | Hit-object trace (`optixTraverse`, closest-hit, no payload round-trip) | Correct (0 mismatches) but **neutral** vs payload+CH (within noise); earlier 1.2× was first-hit semantics change. Kept as flag option, not default | `results/hitobj.csv` |
+| 4 | Packed8 results (8 B/ray: hit+prim31+t) | **Kept** (flag). Kernel ≈ minimal16; wins on download/e2e. 0 mismatches | `results/packed.csv` |
+| 5 | Compact 24 B rays (tmin=0/tmax=∞ in kernel) + packed8 | **Kept** (flag). Smallest traffic config (32 B/ray total) fastest/tied: miss@4M 0.202 ns/ray (~4.9e9/s) | `results/compactrays.csv` |
+| 6 | Module optLevel=LEVEL_3 | Neutral (noise) — reverted to default | `results/packed_before_opt3.csv` vs packed runs |
+| 7 | Indexed vs soup geometry | Traversal equal; indexed halves geometry memory (2.37 vs 4.72 MB @131k tris) — guidance: prefer indexed | `results/indexed.csv` |
+| 8 | Ray sorting (dir-octant + origin Morton) before launch | **1.66× on incoherent soup** (1.315→0.791 ns/ray, identical answers); CPU sort 106 ms/1M rays limits single-shot use — pays for persistent/repeated sets; GPU radix sort is the follow-up | `results/sorted.csv` |
+| 9 | Register cap 64 | No effect (still 112; driver-managed) — reverted | NCU launch stats |
+
+## Best measured configurations (kernel-only, GPU-resident rays)
+
+| Workload | Best config | Rate |
+|---|---|---:|
+| coherent miss @4M | compact24 + packed8 | **4.96e9 rays/s** (0.202 ns/ray, 158 GB/s implied) |
+| coherent hit @4M | compact24 + packed8 | 2.60e9 rays/s (0.384 ns/ray) |
+| incoherent random @4M | packed8 (payload) | 3.00e9 rays/s (0.333 ns/ray) |
+| incoherent soup @1M | sorted + full | 1.26e9 rays/s (0.791 ns/ray; unsorted 0.76e9) |
+
+End-to-end (pageable upload + launch + download, `results/e2e.csv`):
+packed8 wins everywhere — hit@1M 5.17 vs 6.84 ms (full32), miss@4M
+15.8 vs 24.5 ms. Upload (pageable staging) is the largest e2e term for
+full32; pinned staging + double-buffer overlap (Phase 2: 1.47×) address it
+for streaming pipelines.
+
+## What actually matters, in order
+
+1. **Traffic per ray** (rays-in + results-out): 64 B → 32 B (compact24+packed8)
+   is worth up to ~1.6× on streaming configs. Ray-read bytes now dominate;
+   further shrink needs app-specific encodings (e.g. procedural rays).
+2. **Traversal coherence**: sorting incoherent rays is worth 1.66× on hard
+   scenes — the single biggest remaining lever for irregular workloads.
+3. **Launch floor** (~23 µs submission): irreducible via OptiX API surface
+   found so far; amortize by batching (already the design).
+4. Everything else tried (build flags, GAS-direct, hit-objects, optLevel,
+   regcap) is noise-level on this GPU/driver. Occupancy is capped by
+   OptiX-managed register state (112/thread), not by our device code.
+
+Reproduce: `scripts\build.bat`, `scripts\test.bat`,
+`build\Release\rtcc_bench.exe <packed|compactrays|e2e|sorted|indexed|buildflags|gasdirect|hitobj>`.

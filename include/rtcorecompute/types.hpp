@@ -68,7 +68,17 @@ struct alignas( 8 ) Packed8Result
 };
 static_assert( sizeof( Packed8Result ) == 8, "Packed8Result layout" );
 
+// Compact ray (24 B): origin+direction only, no tmin/tmax (see kFlagCompactRays).
+struct alignas( 8 ) PackedRay24
+{
+    float origin[3];
+    float direction[3];
+};
+static_assert( sizeof( PackedRay24 ) == 24, "PackedRay24 layout" );
+
 constexpr std::uint32_t kFlagMinimalResults = 1u << 0;
+// Bit 3: compact 24B rays (origin+direction only; kernel uses tmin=0, tmax=+inf).
+constexpr std::uint32_t kFlagCompactRays = 1u << 3;
 // Bit 1: packed-8B results (hit<<31 | primId[30:0], t). Drops instanceId and
 // barycentrics: only valid for flat-scene prim-only consumers. Checked first.
 constexpr std::uint32_t kFlagPacked8 = 1u << 1;

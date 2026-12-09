@@ -137,4 +137,18 @@ BatchStats RayEngine::executeSyncMinimal( OptixTraversableHandle handle, const s
     return lastStats_;
 }
 
+BatchStats RayEngine::executeSyncPacked8( OptixTraversableHandle handle, const std::vector<RayInput>& rays, std::vector<Packed8Result>& out )
+{
+    const auto t0 = std::chrono::steady_clock::now();
+    out.resize( rays.size() );
+    ensureRayCapacity( rays.size(), true );
+    Submission sub = submit( handle, rays.data(), rays.size(), kFlagPacked8 );
+    wait( sub );
+    const auto td = std::chrono::steady_clock::now();
+    downloadPackedSync( out.data(), rays.size() );
+    lastStats_.downloadMs = wallMs( td );
+    lastStats_.totalMs    = wallMs( t0 );
+    return lastStats_;
+}
+
 } // namespace rtcc
