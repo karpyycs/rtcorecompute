@@ -1,0 +1,26 @@
+#version 460
+#extension GL_EXT_ray_query : enable
+layout(local_size_x = 256) in;
+layout(set = 0, binding = 0) uniform accelerationStructureEXT topLevel;
+layout(set = 0, binding = 1) buffer Output { uint data[]; } outputs; // per thread: [miss, checksum, hit, pad]
+layout(push_constant) uniform Push { uint loops; } pc;
+void main() {
+  uint idx = gl_GlobalInvocationID.x;
+  float ox = 85.0 + float(idx % 1024u) * 0.01;
+  float oy = 85.0 + float((idx / 1024u) % 1024u) * 0.01;
+  vec3 origin = vec3(ox, oy, 10.0);
+  vec3 dir = vec3(0.0, 0.0, -1.0);
+  uint miss = 0u; uint hit = 0u; uint cs = 0u;
+  for (uint it = 0u; it < pc.loops; ++it) {
+    rayQueryEXT q;
+    rayQueryInitializeEXT(q, topLevel, gl_RayFlagsOpaqueEXT, 0xFFu, origin, 0.0, dir, 10000.0);
+    while (rayQueryProceedEXT(q)) {}
+    if (rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT) miss++;
+    else hit++;
+    cs += hit * 2654435761u + it;
+  }
+  outputs.data[idx * 4u + 0u] = miss;
+  outputs.data[idx * 4u + 1u] = cs;
+  outputs.data[idx * 4u + 2u] = hit;
+  outputs.data[idx * 4u + 3u] = 0u;
+}

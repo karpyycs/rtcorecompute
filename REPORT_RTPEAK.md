@@ -217,6 +217,34 @@ flops/test (46 triangle / 17 box), the maximum extracted figure is the
 all-triangle exact count: 2.35 TFLOPS tri-only (~3.4 TFLOPS including
 modeled internal box tests in the same workload; 7.6 TFLOPS under NVIDIA
 592/SM/clock normalization at the delivered fraction).
+## Vulkan rayQuery (distinct driver path) — implemented, +16%/clock, same ceiling order
+
+`vkpeak_demo` (dynamic-loaded vulkan-1.dll; vendored headers in
+third_party/vulkan; SPIR-V from apps/vkpeak.comp via glslang) builds a
+plain BLAS over the same trisat geometry and traces it with inline
+rayQuery in a compute shader. Exact counting by the same construction
+(all-miss committed-intersection validated per thread; rayQuery has no
+per-test callback, so no hardware counter exists for tri tests in this
+path - the OptiX boxcount counter remains the hardware-counter evidence
+for box candidates). Notes: explicit build-range info is required
+(a null range entry crashes this driver's command recording); GLSL 4.60
+is required for rayQuery types in glslang 16.
+
+| Scene (Vulkan) | Tri-tests/s | /SM/clock | TF@46 |
+|---|---|---|---|
+| N=262144, 65536 thr | 59.2e9 | 0.852 | 2.72 |
+| N=262144, FAST_TRACE | 58.3e9 | 0.839 | 2.68 |
+| N=262144, 262144 thr | 58.7e9 | 0.844 | 2.70 |
+| N=1048576 | 55.2e9 | 0.794 | 2.54 |
+| N=16384 (clock ramp incl.) | 51.0e9 | 0.850 | 2.35 |
+| OptiX best (reference) | 51.2e9 | 0.736 | 2.35 |
+
+The Vulkan driver traversal path is ~16% faster per clock than OptiX on
+identical geometry (0.85 vs 0.74 tests/SM/clock) but the same ceiling
+order: 21% of the nominal 4/clock tri peak. Best extracted figure across
+all measured paths is now the Vulkan exact count: 59.2 G tri-tests/s at
+2895 MHz = 2.72 TFLOPS at 46 flops/test (8.8 TFLOPS under NVIDIA
+592/SM/clock normalization at the delivered fraction).
 ## Revised conclusion
 
 Displacement micro-meshes do not raise the extracted intersection rate:
@@ -233,7 +261,7 @@ delivered tri fraction it is 7.6 TFLOPS. The literal 35 TFLOPS rating
 memory-resident BVHs nor DMMs on this GPU/driver deliver that through
 OptiX. With displacement micro-meshes, clustered geometry, and exact-count
 custom-AABB box candidates all measured at or below the plain-BVH
-ceiling, every OptiX performed-work path
+ceiling, every measured performed-work path (OptiX and Vulkan)
 available on this GPU/driver converges to ~51 G tri-tests/s sustained
 (RT-pipeline-bound, SMs starved). The 35 TFLOPS unit-peak rating is not
 reachable through these APIs on this hardware; the figures above are the

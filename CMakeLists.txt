@@ -188,6 +188,31 @@ add_custom_command(TARGET rtpeak_demo POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_if_different ${RTCC_SATCUST_PTX} $<TARGET_FILE_DIR:rtpeak_demo>/rtcc_satcust.ptx
   COMMENT "Copying rtcc.ptx/rtcc_sat.ptx/rtcc_sat1.ptx/rtcc_satdmm.ptx/rtcc_satcust.ptx next to rtpeak_demo")
 
+# --- Vulkan rayQuery saturation benchmark (distinct driver path) ---
+add_executable(vkpeak_demo apps/vkpeak_demo.cpp)
+target_include_directories(vkpeak_demo PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/vulkan/include)
+find_library(RTCC_NVML_LIB_VK nvml PATHS ${CUDAToolkit_ROOT}/lib/x64 NO_DEFAULT_PATH)
+if(RTCC_NVML_LIB_VK)
+  target_link_libraries(vkpeak_demo PRIVATE ${RTCC_NVML_LIB_VK})
+endif()
+find_program(RTCC_GLSLANG NAMES glslangValidator glslang
+  PATHS "C:/Users/Administrator/AppData/Local/Temp/opencode/glslang/bin")
+if(RTCC_GLSLANG)
+  add_custom_command(
+    OUTPUT ${CMAKE_BINARY_DIR}/vkpeak.spv
+    COMMAND ${RTCC_GLSLANG} -V --target-env vulkan1.3 ${CMAKE_CURRENT_SOURCE_DIR}/apps/vkpeak.comp -o ${CMAKE_BINARY_DIR}/vkpeak.spv
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/apps/vkpeak.comp
+    COMMENT "Compiling vkpeak.comp to SPIR-V"
+    VERBATIM)
+  add_custom_target(vkpeak_spv ALL DEPENDS ${CMAKE_BINARY_DIR}/vkpeak.spv)
+  add_dependencies(vkpeak_demo vkpeak_spv)
+  add_custom_command(TARGET vkpeak_demo POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_BINARY_DIR}/vkpeak.spv $<TARGET_FILE_DIR:vkpeak_demo>/vkpeak.spv
+    COMMENT "Copying vkpeak.spv next to vkpeak_demo")
+else()
+  message(WARNING "glslangValidator/glslang not found: vkpeak.spv will not be built (vkpeak_demo needs it at runtime)")
+endif()
+
 # --- Research apps (RT-as-computation experiments) ---
 foreach(app pointloc_demo extremum_demo nn_demo encoding_demo nn2_demo payload_demo pointpayload_demo pointfield_demo chase_demo twobounce_demo chase2_demo peelk_demo bfs_demo)
   add_executable(${app} apps/${app}.cpp src/cuda_query.cu src/extremum_kernel.cu src/nn_kernel.cu)
