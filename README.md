@@ -2,9 +2,7 @@
 
 RTCoreCompute is an OptiX engine built from scratch for experiments that run
 ray traversal and ray intersection on NVIDIA RT cores. The target hardware is
-the RTX 4060 on Windows and the NVIDIA L4 on Google Colab. The author read the
-earlier rt-compute experiment as a reference and copied no code from it. This
-project does not modify rt-compute or llama.cpp-quark.
+the RTX 4060 on Windows and the NVIDIA L4.
 
 ## What runs where
 
@@ -30,7 +28,7 @@ apps/                    benchmark and experiment programs
 benchmarks/bench.cpp     general benchmark modes
 tests/correctness_test.cpp
 scripts/                 Windows build, test and benchmark scripts
-colab/                   Colab runner script and notebook
+colab/                   L4 runner script and notebook
 results/                 measured CSV files
 third_party/optix/       OptiX 9.0 headers from NVIDIA, unmodified
 third_party/vulkan/      Vulkan headers
@@ -63,7 +61,7 @@ scripts\test.bat runs the correctness suite. The suite has 18 checks and
 prints PASS when all 18 pass. scripts\benchmark.bat writes CSV files into
 results.
 
-## Build and run on Colab
+## Build and run on the L4
 
 COLAB.md has the full instructions. The short version is:
 
@@ -72,11 +70,11 @@ git clone https://github.com/karpyycs/rtcorecompute.git
 bash colab/run_benchmark.sh
 ```
 
-The tested Colab setup is an NVIDIA L4 with driver 580.82.07 and CUDA 13.0.
+The tested setup is an NVIDIA L4 with driver 580.82.07 and CUDA 13.0.
 The build targets compute capability 8.9, so the GPU must be an L4 or another
 RT core GPU with that compute capability. A100 and H100 cards have no RT
 cores and OptiX context creation fails on them. The Vulkan and DXR benchmark
-programs build on Windows only. The Colab script builds rtpeak_demo and
+programs build on Windows only. The run script builds rtpeak_demo and
 rtcc_test only.
 
 ## Measured RT core throughput
@@ -127,7 +125,7 @@ clock sustained through a full launch. No API path measured here gets past
 show the SM issue slots mostly idle and the RT pipeline as the bottleneck, with
 memory traffic under 1.3 percent.
 
-### NVIDIA L4 results on Colab
+### NVIDIA L4 results
 
 NVIDIA L4, 58 SMs, clock 2040 MHz, driver 580.82.07, CUDA 13.0. The run
 report is results/colab_l4_2026-12-09.txt. The correctness suite passed with
@@ -159,11 +157,11 @@ rates match that fact. The highest absolute rate measured on either GPU is
   failed approaches recorded next to the working ones.
 - REPORT.md, REPORT_PHASE2.md, REPORT_EXTREME.md, ARCHITECTURE.md and
   RESEARCH_NOTES.md. Earlier phases of the engine work.
-- COLAB.md. Colab setup and the fixes each Colab failure required.
+- COLAB.md. L4 setup and the fixes each L4 build failure required.
 
 ## Status
 
-The correctness suite passes on Windows and on Colab. Engine versions v0.1 to
-v1.2 are tagged in git. The peak throughput study is v2.0. The Colab portability
+The correctness suite passes on Windows and on the L4. Engine versions v0.1 to
+v1.2 are tagged in git. The peak throughput study is v2.0. The L4 portability
 work is v2.1 to v2.5. OptiX loads at runtime through dlopen on Linux and
 LoadLibrary on Windows. No target links an OptiX library at build time.
