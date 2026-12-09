@@ -86,6 +86,177 @@ struct ClockSampler
         return s / static_cast<double>( v.size() );
     }
 };
+struct ClusterScene
+{
+    OptixTraversableHandle gas = 0;
+    std::vector<rtcc::RTBuffer> keep;
+    std::size_t gasBytes = 0;
+    std::size_t clusterBytes = 0;
+    double buildWallMs = 0.0;
+};
+
+// Cluster saturation scene: numClusters clusters x trisPerCluster huge
+// diagonal triangles (0,0,z),(100,0,z),(0,100,z) stacked in z. Every cluster
+// AABB and every triangle AABB contains the miss ray (x+y>100), so a correct
+// traversal visits every cluster and tests every triangle exactly once.
+ClusterScene buildClusterSatScene( rtcc::RTContext& ctx, std::size_t numClusters, std::size_t trisPerCluster )
+{
+    const auto t0 = std::chrono::steady_clock::now();
+    const CUstream stream = ctx.stream();
+    unsigned int clusterSupport = 0;
+    rtcc::checkOptix( optixDeviceContextGetProperty( ctx.optixContext(), OPTIX_DEVICE_PROPERTY_CLUSTER_ACCEL,
+                                                     &clusterSupport, sizeof( clusterSupport ) ),
+                      "cluster accel property" );
+    std::printf( "[cluster] device property CLUSTER_ACCEL flags=%u (1=STANDARD supported)\n", clusterSupport );
+    if ( clusterSupport == 0 )
+        throw std::runtime_error( "cluster acceleration structures not supported on this device/driver" );
+
+    ClusterScene scene;
+    auto keepBuf = [&]( std::size_t bytes, const void* host ) {
+        rtcc::RTBuffer b;
+        b.ensureCapacity( bytes ? bytes : 1 );
+        if ( bytes && host ) b.uploadSync( host, bytes );
+        CUdeviceptr p = reinterpret_cast<CUdeviceptr>( b.data() );
+        scene.keep.push_back( std::move( b ) );
+        return p;
+    };
+
+    const std::size_t totalTris = numClusters * trisPerCluster;
+    std::vector<float> verts( totalTris * 9 );
+    for ( std::size_t t = 0; t < totalTris; ++t )
+    {
+        const float z = -0.01f * static_cast<float>( t );
+        float* v = &verts[t * 9];
+        v[0] = 0.f;   v[1] = 0.f;   v[2] = z;
+        v[3] = 100.f; v[4] = 0.f;   v[5] = z;
+        v[6] = 0.f;   v[7] = 100.f; v[8] = z;
+    }
+    // Indices are cluster-local (0-based within each cluster's vertex slice).
+    std::vector<std::uint32_t> indices( totalTris * 3 );
+    for ( std::size_t c = 0; c < numClusters; ++c )
+        for ( std::size_t i = 0; i < trisPerCluster * 3; ++i )
+            indices[c * trisPerCluster * 3 + i] = static_cast<std::uint32_t>( i );
+    const CUdeviceptr vtxPtr = keepBuf( verts.size() * sizeof( float ), verts.data() );
+    const CUdeviceptr idxPtr = keepBuf( indices.size() * sizeof( std::uint32_t ), indices.data() );
+
+    std::vector<OptixClusterAccelBuildInputTrianglesArgs> args( numClusters );
+    for ( std::size_t c = 0; c < numClusters; ++c )
+    {
+        OptixClusterAccelBuildInputTrianglesArgs& a = args[c];
+        a.clusterId                      = static_cast<unsigned int>( c );
+        a.clusterFlags                   = 0;
+        a.triangleCount                  = static_cast<unsigned int>( trisPerCluster );
+        a.vertexCount                    = static_cast<unsigned int>( trisPerCluster * 3 );
+        a.positionTruncateBitCount       = 0;
+        a.indexFormat                    = OPTIX_CLUSTER_ACCEL_INDICES_FORMAT_32BIT;
+        a.opacityMicromapIndexFormat     = 0;
+        a.basePrimitiveInfo.sbtIndex     = 0;
+        a.basePrimitiveInfo.reserved     = 0;
+        a.basePrimitiveInfo.primitiveFlags = 0;
+        a.indexBufferStrideInBytes       = 0;
+        a.vertexBufferStrideInBytes      = 0;
+        a.primitiveInfoBufferStrideInBytes = 0;
+        a.opacityMicromapIndexBufferStrideInBytes = 0;
+        a.indexBuffer                    = idxPtr + c * trisPerCluster * 3 * sizeof( std::uint32_t );
+        a.vertexBuffer                   = vtxPtr + c * trisPerCluster * 3 * sizeof( float ) * 3;
+        a.primitiveInfoBuffer            = 0;
+        a.opacityMicromapArray           = 0;
+        a.opacityMicromapIndexBuffer     = 0;
+        a.instantiationBoundingBoxLimit  = 0;
+    }
+    const CUdeviceptr argsPtr = keepBuf( args.size() * sizeof( OptixClusterAccelBuildInputTrianglesArgs ), args.data() );
+
+    // Step 1: clusters from triangles (implicit destinations).
+    OptixClusterAccelBuildInput input{};
+    input.type                    = OPTIX_CLUSTER_ACCEL_BUILD_TYPE_CLUSTERS_FROM_TRIANGLES;
+    input.triangles.flags         = ( std::getenv( "RTCC_CLUSTER_FASTBUILD" ) && std::getenv( "RTCC_CLUSTER_FASTBUILD" )[0] == '1' )
+        ? OPTIX_CLUSTER_ACCEL_BUILD_FLAG_PREFER_FAST_BUILD : OPTIX_CLUSTER_ACCEL_BUILD_FLAG_PREFER_FAST_TRACE;
+    input.triangles.maxArgCount   = static_cast<unsigned int>( numClusters );
+    input.triangles.vertexFormat  = OPTIX_VERTEX_FORMAT_FLOAT3;
+    input.triangles.maxSbtIndexValue = 0;
+    input.triangles.maxUniqueSbtIndexCountPerArg = 1;
+    input.triangles.maxTriangleCountPerArg = static_cast<unsigned int>( trisPerCluster );
+    input.triangles.maxVertexCountPerArg   = static_cast<unsigned int>( trisPerCluster * 3 );
+    input.triangles.maxTotalTriangleCount  = 0;
+    input.triangles.maxTotalVertexCount    = 0;
+    input.triangles.minPositionTruncateBitCount = 0;
+
+    OptixAccelBufferSizes sizes{};
+    rtcc::checkOptix( optixClusterAccelComputeMemoryUsage( ctx.optixContext(),
+                                                           OPTIX_CLUSTER_ACCEL_BUILD_MODE_IMPLICIT_DESTINATIONS,
+                                                           &input, &sizes ),
+                      "cluster sizes" );
+    const CUdeviceptr clusterStorage = keepBuf( sizes.outputSizeInBytes, nullptr );
+    const CUdeviceptr clusterHandles = keepBuf( numClusters * sizeof( CUdeviceptr ), nullptr );
+    scene.clusterBytes = sizes.outputSizeInBytes;
+    {
+        rtcc::RTBuffer temp;
+        temp.ensureCapacity( sizes.tempSizeInBytes ? sizes.tempSizeInBytes : 1 );
+        OptixClusterAccelBuildModeDesc md{};
+        md.mode = OPTIX_CLUSTER_ACCEL_BUILD_MODE_IMPLICIT_DESTINATIONS;
+        md.implicitDest.outputBuffer              = clusterStorage;
+        md.implicitDest.outputBufferSizeInBytes   = sizes.outputSizeInBytes;
+        md.implicitDest.tempBuffer                = reinterpret_cast<CUdeviceptr>( temp.data() );
+        md.implicitDest.tempBufferSizeInBytes     = temp.capacity();
+        md.implicitDest.outputHandlesBuffer       = clusterHandles;
+        md.implicitDest.outputHandlesStrideInBytes = 0;
+        md.implicitDest.outputSizesBuffer         = 0;
+        md.implicitDest.outputSizesStrideInBytes  = 0;
+        rtcc::checkOptix( optixClusterAccelBuild( ctx.optixContext(), stream, &md, &input, argsPtr, 0, 0 ),
+                          "cluster build (from triangles)" );
+        rtcc::checkCuda( cudaStreamSynchronize( stream ), "cluster build sync" );
+    }
+
+    // Step 2: GAS from clusters (implicit destinations).
+    OptixClusterAccelBuildInputClustersArgs gargs{};
+    gargs.clusterHandlesCount                 = static_cast<unsigned int>( numClusters );
+    gargs.clusterHandlesBufferStrideInBytes   = 0;
+    gargs.clusterHandlesBuffer                = clusterHandles;
+    const CUdeviceptr gargsPtr = keepBuf( sizeof( gargs ), &gargs );
+
+    OptixClusterAccelBuildInput input2{};
+    input2.type                               = OPTIX_CLUSTER_ACCEL_BUILD_TYPE_GASES_FROM_CLUSTERS;
+    input2.clusters.flags                     = ( std::getenv( "RTCC_CLUSTER_FASTBUILD" ) && std::getenv( "RTCC_CLUSTER_FASTBUILD" )[0] == '1' )
+        ? OPTIX_CLUSTER_ACCEL_BUILD_FLAG_PREFER_FAST_BUILD : OPTIX_CLUSTER_ACCEL_BUILD_FLAG_PREFER_FAST_TRACE;
+    input2.clusters.maxArgCount               = 1;
+    input2.clusters.maxTotalClusterCount      = static_cast<unsigned int>( numClusters );
+    input2.clusters.maxClusterCountPerArg     = static_cast<unsigned int>( numClusters );
+
+    OptixAccelBufferSizes sizes2{};
+    rtcc::checkOptix( optixClusterAccelComputeMemoryUsage( ctx.optixContext(),
+                                                           OPTIX_CLUSTER_ACCEL_BUILD_MODE_IMPLICIT_DESTINATIONS,
+                                                           &input2, &sizes2 ),
+                      "cluster GAS sizes" );
+    const CUdeviceptr gasStorage = keepBuf( sizes2.outputSizeInBytes, nullptr );
+    rtcc::RTBuffer gasHandles;
+    gasHandles.ensureCapacity( sizeof( std::uint64_t ) );
+    scene.gasBytes = sizes2.outputSizeInBytes;
+    {
+        rtcc::RTBuffer temp;
+        temp.ensureCapacity( sizes2.tempSizeInBytes ? sizes2.tempSizeInBytes : 1 );
+        OptixClusterAccelBuildModeDesc md{};
+        md.mode = OPTIX_CLUSTER_ACCEL_BUILD_MODE_IMPLICIT_DESTINATIONS;
+        md.implicitDest.outputBuffer              = gasStorage;
+        md.implicitDest.outputBufferSizeInBytes   = sizes2.outputSizeInBytes;
+        md.implicitDest.tempBuffer                = reinterpret_cast<CUdeviceptr>( temp.data() );
+        md.implicitDest.tempBufferSizeInBytes     = temp.capacity();
+        md.implicitDest.outputHandlesBuffer       = reinterpret_cast<CUdeviceptr>( gasHandles.data() );
+        md.implicitDest.outputHandlesStrideInBytes = 0;
+        md.implicitDest.outputSizesBuffer         = 0;
+        md.implicitDest.outputSizesStrideInBytes  = 0;
+        rtcc::checkOptix( optixClusterAccelBuild( ctx.optixContext(), stream, &md, &input2, gargsPtr, 0, 0 ),
+                          "cluster GAS build" );
+        rtcc::checkCuda( cudaStreamSynchronize( stream ), "cluster GAS build sync" );
+    }
+    std::uint64_t handle = 0;
+    rtcc::checkCuda( cudaMemcpy( &handle, gasHandles.data(), sizeof( handle ), cudaMemcpyDeviceToHost ), "gas handle copy" );
+    scene.keep.push_back( std::move( gasHandles ) );
+    scene.gas = static_cast<OptixTraversableHandle>( handle );
+    scene.buildWallMs = wallMs( t0 );
+    std::printf( "[cluster] clusters=%zu tris/cluster=%zu totalTris=%zu clusterStorage=%zuB gas=%zuB build=%.1fms\n",
+                 numClusters, trisPerCluster, totalTris, scene.clusterBytes, scene.gasBytes, scene.buildWallMs );
+    return scene;
+}
 } // namespace
 
 int main( int argc, char** argv )
@@ -98,7 +269,9 @@ int main( int argc, char** argv )
         const long long threads     = argc > 3 ? std::atoll( argv[3] ) : 131072;
         const long long loops       = argc > 4 ? std::atoll( argv[4] ) : 4;
         const long long reps        = argc > 5 ? std::atoll( argv[5] ) : 3;
-        const bool hitOrigin = ( sceneName == "hitcheck" || sceneName == "dmmhit" );
+        const bool hitOrigin = ( sceneName == "hitcheck" || sceneName == "dmmhit" || sceneName == "cluhit" );
+        const bool isCluster = ( sceneName == "clusat" || sceneName == "cluhit" );
+        const long long trisPerCluster = argc > 6 ? std::atoll( argv[6] ) : 85;
         const bool isDMM     = ( sceneName == "dmmsat" || sceneName == "dmmhit" );
         const int  dmmLevel  = argc > 6 ? std::atoi( argv[6] ) : 5;
         const unsigned int dmmFormat = argc > 7 ? static_cast<unsigned int>( std::atoi( argv[7] ) ) : 1u;
@@ -107,13 +280,15 @@ int main( int argc, char** argv )
         RTContext  ctx;
         RTPipeline pipe;
         {
+            if ( isCluster )
+                pipe.setAllowClusteredGeometry( true );
             if ( isDMM )
                 pipe.setPrimitiveTypeFlags( OPTIX_PRIMITIVE_TYPE_FLAGS_TRIANGLE |
                                             OPTIX_PRIMITIVE_TYPE_FLAGS_DISPLACED_MICROMESH_TRIANGLE );
             const char* satEnv = std::getenv( "RTCC_SAT" );
-            if ( isDMM )
+            if ( isDMM || isCluster )
             {
-                // DMM pipelines reject optixTraverse: use the trace-only lean module.
+                // DMM/cluster pipelines reject optixTraverse: use the trace-only lean module.
                 char exePath[MAX_PATH] = {};
                 GetModuleFileNameA( nullptr, exePath, MAX_PATH );
                 std::string satPath( exePath );
@@ -139,8 +314,19 @@ int main( int argc, char** argv )
         pipe.build( ctx );
         RTScene scene;
 
+        ClusterScene clusterScene;
+        OptixTraversableHandle launchHandleOverride = 0;
+        std::size_t numClustersActual = 0;
         long long triPerRay = 0;
-        if ( isTriSat )
+        if ( isCluster )
+        {
+            numClustersActual = static_cast<std::size_t>( nTriArg / trisPerCluster );
+            if ( numClustersActual == 0 ) numClustersActual = 1;
+            clusterScene = buildClusterSatScene( ctx, numClustersActual, static_cast<std::size_t>( trisPerCluster ) );
+            launchHandleOverride = clusterScene.gas;
+            triPerRay = static_cast<long long>( numClustersActual ) * trisPerCluster;
+        }
+        else if ( isTriSat )
         {
             const std::size_t N = static_cast<std::size_t>( nTriArg );
             std::vector<float> soup;
@@ -222,7 +408,9 @@ int main( int argc, char** argv )
         chk( cudaDeviceGetAttribute( &maxClockKHz, cudaDevAttrClockRate, 0 ), "clockattr" );
         std::printf( "device: %s SMs=%d maxClockMHz=%d | scene=%s tris=%lld GAS=%zuB build=%.1fms threads=%lld loops=%lld reps=%lld\n",
                      prop.name, prop.multiProcessorCount, maxClockKHz / 1000, sceneName.c_str(),
-                     static_cast<long long>( scene.triangleCount() ), scene.gasBytes(), scene.buildMs(),
+                     isCluster ? triPerRay : static_cast<long long>( scene.triangleCount() ),
+                     isCluster ? clusterScene.gasBytes : scene.gasBytes(),
+                     isCluster ? clusterScene.buildWallMs : scene.buildMs(),
                      threads, loops, reps );
         std::fflush( stdout );
 
@@ -231,7 +419,7 @@ int main( int argc, char** argv )
         eng.ensureRayCapacity( static_cast<std::size_t>( threads ), true );
 
         LaunchParams p{};
-        p.handle   = static_cast<std::uint64_t>( scene.handle() );
+        p.handle   = static_cast<std::uint64_t>( launchHandleOverride ? launchHandleOverride : scene.handle() );
         p.rays     = eng.rayDevicePtr();
         p.results  = eng.resultDevicePtr();
         p.flags    = kFlagSaturationLoop | ( hitOrigin ? kFlagSatHitOrigin : 0u ) |
@@ -291,18 +479,29 @@ int main( int argc, char** argv )
                          dmmLevel, dmmFormat, 1 << ( 2 * dmmLevel ), microNominalPerS, triTestsPerS );
         std::printf( "clock: avg %.0f MHz (n=%zu) power %.1f W temp %.0f C | tri/SM/clock=%.3f (%.1f%% of 4/clk Ada spec) | tri-TF@46flops=%.3f | NVIDIA592 peak@clock=%.2f TFLOPS\n",
                      avgMHz, sampler.smMHz.size(), avgMW / 1000.0, avgTemp, triPerSmClock, fracTriPeak * 100.0, triTF46, nvidiaPeakAtClock );
+        if ( mism > 0 )
+        {
+            std::printf( "validation detail (first mismatches):" );
+            int shown = 0;
+            for ( std::size_t i = 0; i < out.size() && shown < 8; ++i )
+                if ( out[i].hit != expectMiss ) { std::printf( " [tid %zu hit=%u prim=%u inst=%u]", i, out[i].hit, out[i].primId, out[i].instanceId ); ++shown; }
+            std::printf( "\n" );
+        }
         std::printf( "validation: mismatched threads=%zu/%lld expected miss/thread=%u -> %s\n",
                      mism, threads, expectMiss, mism == 0 ? "PASS" : "FAIL" );
         std::fflush( stdout );
 
-        char notesBuf[256];
-        std::snprintf( notesBuf, sizeof( notesBuf ), "event timing; NVML clock avg; loops/thread in-launch; %s microNominalPerS=%.6g (DMM level=%d fmt=%u; triTestsPerS col = base-tri tests/s for DMM)",
-                       isDMM ? "DMM;" : "-", microNominalPerS, dmmLevel, dmmFormat );
+        char clusterNote[128] = "";
+        if ( isCluster )
+            std::snprintf( clusterNote, sizeof( clusterNote ), "cluster K=%lld C=%zu GASfromClusters; triTestsPerS=exact-if-all-clusters-visited", trisPerCluster, numClustersActual );
+        char notesBuf[512];
+        std::snprintf( notesBuf, sizeof( notesBuf ), "event timing; NVML clock avg; loops/thread in-launch; %s microNominalPerS=%.6g (DMM level=%d fmt=%u; triTestsPerS col = base-tri tests/s for DMM); %s",
+                       isDMM ? "DMM;" : "-", microNominalPerS, dmmLevel, dmmFormat, clusterNote );
         const bool fresh = !std::ifstream( "results/rtpeak.csv" ).good();
         std::ofstream csv( "results/rtpeak.csv", std::ios::app );
         if ( fresh )
             csv << "scene,nTri,threads,loops,reps,totalMs,msPerRep,raysPerS,triTestsPerS,avgSmMHz,avgPowerW,avgTempC,triPerSmClock,fracOf4PerClockPeak,triTF_at46flops,nvidia592PeakTF_atClock,mismatches,notes\n";
-        csv << sceneName << "," << scene.triangleCount() << "," << threads << "," << loops << "," << reps << ","
+        csv << sceneName << "," << ( isCluster ? triPerRay : static_cast<long long>( scene.triangleCount() ) ) << "," << threads << "," << loops << "," << reps << ","
             << totalMs << "," << msPerRep << "," << raysPerS << "," << triTestsPerS << "," << avgMHz << ","
             << avgMW / 1000.0 << "," << avgTemp << "," << triPerSmClock << "," << fracTriPeak << "," << triTF46 << ","
             << nvidiaPeakAtClock << "," << mism << "," << notesBuf << "\n";

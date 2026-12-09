@@ -30,7 +30,8 @@ bool fileExists( const std::string& path )
 }
 
 OptixPipelineCompileOptions makeCompileOptions( int numPayloadValues = 6,
-                                                   unsigned int primitiveTypeFlags = OPTIX_PRIMITIVE_TYPE_FLAGS_TRIANGLE )
+                                                   unsigned int primitiveTypeFlags = OPTIX_PRIMITIVE_TYPE_FLAGS_TRIANGLE,
+                                                   bool allowClusteredGeometry = false )
 {
     OptixPipelineCompileOptions popts{};
     popts.usesMotionBlur                   = 0;
@@ -42,7 +43,7 @@ OptixPipelineCompileOptions makeCompileOptions( int numPayloadValues = 6,
     popts.pipelineLaunchParamsVariableName = "c_params";
     popts.usesPrimitiveTypeFlags           = primitiveTypeFlags;
     popts.allowOpacityMicromaps            = 0;
-    popts.allowClusteredGeometry           = 0;
+    popts.allowClusteredGeometry           = allowClusteredGeometry ? 1 : 0;
     return popts;
 }
 
@@ -102,7 +103,7 @@ void RTPipeline::loadModule( RTContext& ctx, const std::string& ptxPath, int num
 
     OptixModuleCompileOptions mopts{};
     mopts.maxRegisterCount = static_cast<unsigned int>( maxRegisterCount_ );
-    OptixPipelineCompileOptions popts = makeCompileOptions( numPayloadValues_, primitiveTypeFlags_ );
+    OptixPipelineCompileOptions popts = makeCompileOptions( numPayloadValues_, primitiveTypeFlags_, allowClusteredGeometry_ );
 
     char   log[16384];
     size_t logSize = sizeof( log );
@@ -144,7 +145,7 @@ void RTPipeline::build( RTContext& ctx )
         std::fprintf( stderr, "[optix groups] %s\n", log );
     checkOptix( r, "optixProgramGroupCreate" );
 
-    OptixPipelineCompileOptions popts = makeCompileOptions( numPayloadValues_, primitiveTypeFlags_ );
+    OptixPipelineCompileOptions popts = makeCompileOptions( numPayloadValues_, primitiveTypeFlags_, allowClusteredGeometry_ );
     OptixPipelineLinkOptions    lopts{};
     lopts.maxTraceDepth = 1;
 

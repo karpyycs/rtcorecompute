@@ -163,6 +163,33 @@ Concurrency probe: tri-heavy and DMM launches overlapped in two processes
 deliver 21.7G + 12.9G base-tests/s concurrently, less than tri-heavy solo
 (45G/s): one shared RT pipeline, no cross-unit summation.
 
+## Clustered geometry (OptiX cluster AS) — implemented, exact-count, no gain beyond plain BVH
+
+`buildClusterSatScene` (in rtpeak_demo) builds clusters via
+CLUSTERS_FROM_TRIANGLES (K soup triangles per cluster; the 256-vertex/cluster
+limit caps soup at K=85) and a GAS via GASES_FROM_CLUSTERS, with pipeline
+allowClusteredGeometry=1. Device property reports STANDARD cluster support.
+Exact counting is by the same construction as plain trisat: every cluster
+AABB and every triangle AABB contains the miss ray and no triangle is hit
+(all-miss validated; hit-origin control passes). One bug found and fixed
+during development: cluster indices must be cluster-local; global indices
+produced invalid geometry with inflated rates and failed validation
+(79 G/s, excluded).
+
+| Clusters x tris/cluster | Exact tri-tests/s | tests/SM/clock |
+|---|---|---|
+| 4352 x 5 | 28.2e9 | 0.406 |
+| 1280 x 17 | 37.8e9 | 0.544 |
+| 256 x 85 | 43.3e9 | 0.623 |
+| 256 x 85 (PREFER_FAST_BUILD) | 44.5e9 | 0.641 |
+| 1024 x 85 | 50.1e9 | 0.721 |
+| plain BVH best (for reference) | 51.2e9 | 0.736 |
+
+Larger clusters amortize per-cluster overhead but converge to the plain-BVH
+ceiling from below; clustered supply gives no advantage over the ordinary
+BVH on this stack. All three supply paths measured (plain BVH, DMM,
+clusters, plus concurrency) converge to the same ~0.72-0.74
+tri-tests/clock/SM exact-count ceiling through OptiX on this GPU.
 ## Revised conclusion
 
 Displacement micro-meshes do not raise the extracted intersection rate:
@@ -177,10 +204,12 @@ delivered tri fraction it is 7.6 TFLOPS. The literal 35 TFLOPS rating
 (24 x 592 x 2460 MHz) is a unit-peak software-equivalence figure requiring
 4 tri-tests/clock/SM sustained through the triangle-supply path; neither
 memory-resident BVHs nor DMMs on this GPU/driver deliver that through
-OptiX. The remaining untested hardware path is OptiX 9.0 clustered
-geometry / RTX Mega Geometry (the driver explicitly deprecates DMM arrays
-in its favour), which would need its own exact-count construction before
-any rate claim could be made.
+OptiX. With displacement micro-meshes and clustered geometry both measured at or
+below the plain-BVH exact-count ceiling, every OptiX triangle-supply path
+available on this GPU/driver converges to ~51 G tri-tests/s sustained
+(RT-pipeline-bound, SMs starved). The 35 TFLOPS unit-peak rating is not
+reachable through these APIs on this hardware; the figures above are the
+measured extracted maxima under exact counting.
 
 ## Reproduce
 

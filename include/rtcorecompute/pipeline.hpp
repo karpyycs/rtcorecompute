@@ -30,6 +30,9 @@ class RTPipeline
     // Primitive-type flags for pipeline compile options (default: triangles
     // only). Set before loadModule() for displaced-micro-mesh scenes.
     void setPrimitiveTypeFlags( unsigned int flags ) { primitiveTypeFlags_ = flags; }
+    // Enable clustered geometry (cluster AS) in pipeline compile options.
+    // Set before loadModule().
+    void setAllowClusteredGeometry( bool on ) { allowClusteredGeometry_ = on; }
 
     // Enqueue one launch on `stream`. Params (<=32 B) are uploaded to a reused
     // device buffer on the same stream first, then optixLaunch is called.
@@ -42,6 +45,7 @@ class RTPipeline
   private:
     int                    numPayloadValues_ = 6;
     unsigned int           primitiveTypeFlags_ = OPTIX_PRIMITIVE_TYPE_FLAGS_TRIANGLE;
+    bool                   allowClusteredGeometry_ = false;
     int                    maxRegisterCount_ = 0;
     RTContext*             ctx_ = nullptr;
     OptixModule            module_   = nullptr;
