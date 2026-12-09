@@ -1,0 +1,3 @@
+engine,queries,tris,launch_or_kernel_ms,queries_per_sec,payload_mismatches,hit_frac,notes
+rt_soup_payload_field,1048576,131072,0.832717,1.25922e+09,0,1,one ray: primId+bary(field)+t(20b payload)
+cuda_brute_raycast,1048576,131072,1438.84,728767,0,1,brute over soup; same host decode

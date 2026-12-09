@@ -64,6 +64,8 @@ int main( int argc, char** argv )
         optixDeviceContextGetProperty( ctx.optixContext(), OPTIX_DEVICE_PROPERTY_LIMIT_MAX_INSTANCE_ID, &maxInstId, sizeof( maxInstId ) );
         const std::uint32_t idMask = maxInstId;
         std::printf( "device LIMIT_MAX_INSTANCE_ID=%u (0x%x)\n", maxInstId, maxInstId );
+        const int nBitsA = argc > 2 ? std::atoi( argv[2] ) : 10;
+        const std::uint32_t maskA = ( nBitsA >= 32 ) ? 0xFFFFFFFFu : ( ( 1u << nBitsA ) - 1u );
         std::vector<std::uint64_t> truth( cellsN );
         std::vector<InstanceSpec>  specs;
         specs.reserve( cellsN );
@@ -71,15 +73,15 @@ int main( int argc, char** argv )
         {
             const std::uint64_t h = splitmix64( i + 0xABCDEF1ull );
             const std::uint32_t hi = static_cast<std::uint32_t>( h >> 22 ) & idMask; // masked to device limit
-            const std::uint32_t bitsA = static_cast<std::uint32_t>( ( h >> 12 ) & 0x3FFu );
+            const std::uint32_t bitsA = static_cast<std::uint32_t>( ( h >> 12 ) & maskA );
             const std::uint32_t bitsB = static_cast<std::uint32_t>( h & 0xFFFu );
-            const std::uint64_t value = ( static_cast<std::uint64_t>( hi ) << 22 ) | ( static_cast<std::uint64_t>( bitsA ) << 12 ) | bitsB;
+            const std::uint64_t value = ( static_cast<std::uint64_t>( hi ) << ( nBitsA + 12 ) ) | ( static_cast<std::uint64_t>( bitsA ) << 12 ) | bitsB;
             truth[i] = value;
             InstanceSpec sp;
             sp.translation[0] = static_cast<float>( i );
             sp.translation[1] = 0.0f;
             sp.translation[2] = static_cast<float>( bitsB ) / 4096.0f * 0.5f;
-            sp.scale[1] = 0.35f + static_cast<float>( bitsA ) * ( 0.65f / 1023.0f ); // >=0.3125 keeps probe in bottom tri
+            sp.scale[1] = 0.35f + static_cast<float>( bitsA ) * ( 0.65f / static_cast<float>( maskA ) ); // >=0.3125 keeps probe in bottom tri
             sp.id = hi;
             specs.push_back( sp );
         }
@@ -142,21 +144,21 @@ int main( int argc, char** argv )
             const HitResult& h = hits[i];
             if ( !h.hit ) { ++miss; continue; }
             const float scaleY = 0.3125f / h.baryV;
-            const long  bitsA = std::lround( ( scaleY - 0.35f ) / 0.65f * 1023.0f );
+            const long  bitsA = std::lround( ( scaleY - 0.35f ) / 0.65f * static_cast<float>( maskA ) );
             const long  bitsB = std::lround( ( 3.0f - h.t ) / 0.5f * 4096.0f );
-            const std::uint64_t decoded = ( static_cast<std::uint64_t>( h.instanceId ) << 22 ) |
+            const std::uint64_t decoded = ( static_cast<std::uint64_t>( h.instanceId ) << ( nBitsA + 12 ) ) |
                                           ( static_cast<std::uint64_t>( static_cast<std::uint32_t>( bitsA ) ) << 12 ) |
                                           static_cast<std::uint32_t>( bitsB );
             if ( decoded != truth[qCells[i]] )
             {
                 ++mism;
-                if ( h.instanceId != static_cast<std::uint32_t>( truth[qCells[i]] >> 22 ) ) ++mismId;
-                else if ( bitsA != static_cast<long>( ( truth[qCells[i]] >> 12 ) & 0x3FFu ) ) ++mismA;
+                if ( h.instanceId != static_cast<std::uint32_t>( truth[qCells[i]] >> ( nBitsA + 12 ) ) ) ++mismId;
+                else if ( bitsA != static_cast<long>( ( truth[qCells[i]] >> 12 ) & maskA ) ) ++mismA;
                 else ++mismB;
                 if ( mism <= 3 )
                     std::printf( "  mismatch cell=%d inst=%u(truth %u) bitsA=%ld(truth %u) bitsB=%ld(truth %u) baryV=%.7f t=%.6f\n",
-                                 qCells[i], h.instanceId, static_cast<std::uint32_t>( truth[qCells[i]] >> 22 ), bitsA,
-                                 static_cast<std::uint32_t>( ( truth[qCells[i]] >> 12 ) & 0x3FFu ), bitsB,
+                                 qCells[i], h.instanceId, static_cast<std::uint32_t>( truth[qCells[i]] >> ( nBitsA + 12 ) ), bitsA,
+                                 static_cast<std::uint32_t>( ( truth[qCells[i]] >> 12 ) & maskA ), bitsB,
                                  static_cast<std::uint32_t>( truth[qCells[i]] & 0xFFFu ), h.baryV, h.t );
             }
         }
@@ -208,7 +210,7 @@ int main( int argc, char** argv )
 
         std::ofstream csv( "results/payload.csv" );
         csv << "engine,queries,cells,bits_per_payload,launch_or_kernel_ms,lookups_per_sec,mismatches,notes\n";
-        csv << "rt_geometry_resident," << nQ << "," << cellsN << ",54," << perLaunch << "," << nQ / ( perLaunch / 1000.0 ) << "," << mism
+        csv << "rt_geometry_resident," << nQ << "," << cellsN << "," << ( 28 + nBitsA + 12 ) << "," << perLaunch << "," << nQ / ( perLaunch / 1000.0 ) << "," << mism
             << ",instanceId32+scaleY10(baryV)+z12(t); no side table read in decode\n";
         csv << "cuda_array_gather," << nQ << "," << cellsN << ",64," << cuMs << "," << nQ / ( cuMs / 1000.0 ) << ",0,flat u64 array random gather (kernel events)\n";
         csv << "cpu_array_gather," << nQ << "," << cellsN << ",64," << cpuMs << "," << nQ / ( cpuMs / 1000.0 ) << ",0,single-thread random gather wall\n";

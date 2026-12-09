@@ -152,6 +152,27 @@ Max exact geometry-only payload: 20 + 20 = 40 bits/cell (soup) or
 floor - measured exact at 10) + 20 (z) instanced. All cliffs sit exactly
 where float32 analysis predicts.
 
+## Round I — ScaleY channel precision extension (instanced payload)
+
+Payload-demo scaleY channel swept 10..22 bits at 1M cells: exact through
+20 bits (0 mismatches), fails at 22 (158910 mismatches, all apex-classified
+after the >=0.3125 probe-containment fix). Instanced payload grows from
+54 to 60 bits exact (28 instanceId + 20 scaleY + 12 z; z itself exact to
+20 bits per Round H, so 68 bits is reachable by combining both extensions -
+not built as a single demo to avoid compounding two cliff-edge channels).
+
+## Round J — Point location + field + payload in one ray (soup design)
+
+Jittered mesh soup with per-triangle z-offset payload (20 bits, exact per
+Round H): one downward ray returns primId (location), barycentrics (field
+interpolation), and t (payload) simultaneously. 1,048,576 queries: payload
+0 mismatches vs truth by primId, RT-vs-CUDA primId/field agreement exact
+(max field diff 3.6e-7; CUDA-side payload decode excluded - Moller-Trumbore
+t at x~100 loses low payload bits to cancellation while RT t is exact),
+CPU subset exact. RT launch 1.26B queries/s vs CUDA brute kernel 729K q/s
+(~1700x). This is the combined Round A + Round E primitive: locate,
+interpolate, and retrieve stored payload in a single traversal.
+
 ## Where the RT cores actually win (measured summary)
 
 1. **Geometric search replacing all-pairs scans**: 340x (point location) and

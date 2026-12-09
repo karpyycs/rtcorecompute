@@ -1,4 +1,4 @@
 engine,queries,cells,bits_per_payload,launch_or_kernel_ms,lookups_per_sec,mismatches,notes
-rt_geometry_resident,1048576,1000000,54,1.94253,5.398e+08,0,instanceId32+scaleY10(baryV)+z12(t); no side table read in decode
-cuda_array_gather,1048576,1000000,64,0.46816,2.23978e+09,0,flat u64 array random gather (kernel events)
-cpu_array_gather,1048576,1000000,64,1.6798,6.24227e+08,0,single-thread random gather wall
+rt_geometry_resident,1048576,1000000,60,1.95903,5.35252e+08,0,instanceId32+scaleY10(baryV)+z12(t); no side table read in decode
+cuda_array_gather,1048576,1000000,64,0.259232,4.04493e+09,0,flat u64 array random gather (kernel events)
+cpu_array_gather,1048576,1000000,64,1.6387,6.39883e+08,0,single-thread random gather wall
