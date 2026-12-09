@@ -1,0 +1,5 @@
+scene_kind,workload,batch,path_chosen,wall_ms_per_query,submit_ms,gpu_ms,download_ms,hit_frac,mismatches,notes
+grid256_131k,coherent_aimed,1048576,direct,22.297,3.167,3.937,3.006,1.0000,0,auto vs direct wall; L2 persist window active in engine
+grid256_131k,incoherent_random,1048576,direct,21.493,2.981,3.820,2.740,0.4123,0,auto vs direct wall; L2 persist window active in engine
+random_soup65k,coherent_aimed,1048576,direct,20.995,2.964,3.601,2.719,0.0640,0,auto vs direct wall; L2 persist window active in engine
+random_soup65k,incoherent_random,1048576,direct,22.508,3.038,4.669,2.820,0.3977,0,auto vs direct wall; L2 persist window active in engine

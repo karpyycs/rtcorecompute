@@ -77,7 +77,7 @@ endfunction()
 rtcc_add_executable(rtcc_test tests/correctness_test.cpp)
 rtcc_add_executable(rtcc_bench benchmarks/bench.cpp)
 set_source_files_properties(src/ray_sort.cu PROPERTIES COMPILE_OPTIONS "-Xcompiler=/Zc:preprocessor")
-target_link_libraries(rtcc_bench PRIVATE CUDA::cudart)
+target_link_libraries(rtcc_bench PRIVATE CUDA::cudart rtccquery)
 target_compile_definitions(rtcc_bench PRIVATE CCCL_IGNORE_MSVC_TRADITIONAL_PREPROCESSOR_WARNING)
 set_target_properties(rtcc_bench PROPERTIES CUDA_ARCHITECTURES 89)
 

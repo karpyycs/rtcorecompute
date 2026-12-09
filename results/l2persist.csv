@@ -1,0 +1,7 @@
+mode,workload,batch,gpu_ms_per_launch,ns_per_ray,hit_frac,notes
+none,aimed,1048576,0.882790,0.842,1.0000,single access-policy window per stream; carveout=0B
+none,incoherent_random,1048576,0.787968,0.751,0.4513,single access-policy window per stream; carveout=0B
+persist_gas,aimed,1048576,0.820995,0.783,1.0000,single access-policy window per stream; carveout=17301504B
+persist_gas,incoherent_random,1048576,0.743421,0.709,0.4513,single access-policy window per stream; carveout=17301504B
+persist_gas_verts,aimed,1048576,0.906342,0.864,1.0000,single access-policy window per stream; carveout=17301504B
+persist_gas_verts,incoherent_random,1048576,0.743936,0.709,0.4513,single access-policy window per stream; carveout=17301504B

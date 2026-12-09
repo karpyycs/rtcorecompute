@@ -1,0 +1,10 @@
+item,batch,ms_total,ms_per_op,ns_per_ray,notes
+stage_keygen,1048576,1.845,0.1845,0.176,event loop; device-resident rays
+stage_sort_copyback,1048576,3.285,0.6570,0.627,old API incl copy-back
+stage_sort_nocopy,1048576,2.466,0.4931,0.470,new API; result in alt buffers
+stage_gather_rays,1048576,6.315,0.6315,0.602,32B/ray gather
+stage_sort32_nocopy,1048576,0.855,0.1710,0.163,32-bit keys, no copyback
+stage_keygen32,1048576,2.276,0.2276,0.217,u32 midpoint keygen
+seq_unsorted_10launches,1048576,17.854,17.8543,17.027,10 launches total in ms_total
+seq_sorted_once_10launches,1048576,11.195,11.1953,10.677,excl one-time sort (see stages)
+seq_resort_each_10x,1048576,25.203,25.2027,24.035,10x (keygen+sort+gather+launch) total in ms_total

@@ -50,6 +50,8 @@ class RTScene
 
     // Raw GAS handle (skips the IAS level; valid for flat scenes, instanceId==0).
     OptixTraversableHandle gasHandle() const { return gasHandle_; }
+    const void*            gasDevicePtr() const { return gasBuf_.data(); }
+    const void*            vertexDevicePtr() const { return vertexBuf_.data(); }
 
     OptixTraversableHandle handle() const { return handle_; }
     std::size_t            gasBytes() const { return gasBytes_; }

@@ -1,0 +1,6 @@
+variant,batch,sort_total_ms,gpu_ms_per_launch,ns_per_ray,hit_frac,notes
+unsorted,1048576,0.000,1.477514,1.409,0.3977,launch timed only; sort event-timed separately
+octant_morton_origin,1048576,1.502,1.034547,0.987,0.3977,launch timed only; sort event-timed separately
+morton_origin_only,1048576,1.222,1.257430,1.199,0.3977,launch timed only; sort event-timed separately
+octant_morton_midpoint,1048576,1.222,1.015603,0.969,0.3977,launch timed only; sort event-timed separately
+aila_interleave_od,1048576,1.229,1.006490,0.960,0.3977,launch timed only; sort event-timed separately

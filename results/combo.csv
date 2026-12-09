@@ -1,0 +1,9 @@
+workload,variant,batches,batch_rays,wall_ms_total,ms_per_batch,ns_per_ray_wall,hit_frac,notes
+coherent_hit,seq_pageable_full32,100,65536,29.653,0.2965,4.525,1.0000,streaming batches; wall incl final sync
+coherent_hit,seq_pageable_packed8,100,65536,28.887,0.2889,4.408,1.0000,streaming batches; wall incl final sync
+coherent_hit,seq_pinned_compact_packed8,100,65536,25.091,0.2509,3.829,1.0000,streaming batches; wall incl final sync
+coherent_hit,combo_pinned_dbuf_compact_packed8,100,65536,15.566,0.1557,2.375,1.0000,streaming batches; wall incl final sync
+coherent_miss,seq_pageable_full32,100,65536,25.819,0.2582,3.940,0.0000,streaming batches; wall incl final sync
+coherent_miss,seq_pageable_packed8,100,65536,26.105,0.2611,3.983,0.0000,streaming batches; wall incl final sync
+coherent_miss,seq_pinned_compact_packed8,100,65536,21.203,0.2120,3.235,0.0000,streaming batches; wall incl final sync
+coherent_miss,combo_pinned_dbuf_compact_packed8,100,65536,14.431,0.1443,2.202,0.0000,streaming batches; wall incl final sync

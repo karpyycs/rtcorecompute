@@ -77,3 +77,23 @@ Reproduce: scripts\build.bat, scripts\test.bat, and
 build\Release\rtcc_bench.exe with modes packed, compactrays, e2e, sorted,
 indexed, buildflags, gasdirect, hitobj, cachehint, ser, triorder, e2epin,
 gpusort, sortede2e.
+
+## Iterations 16-21 (v0.4 continued: combinations + sort internals + workload paths)
+
+| # | Change | Verdict | Evidence |
+|---|---|---|---|
+| 16 | Combined streaming pipeline: compact24 + packed8 + pinned uploads + double-buffer overlap | **1.90x hit / 1.79x miss end-to-end** vs sequential pageable full32 (29.7->15.6 ms and 25.8->14.4 ms per 100x65536 batches). Components compose multiplicatively | results/combo.csv |
+| 17 | Sort stage breakdown + no-copyback radix sort | Stages @1M: keygen 0.18-0.22 ms, sort 0.49-0.70 ms, gather 0.61-0.63 ms. No-copyback validated (copy-back removal). Sort-once + 10 launches: 12.5 vs 17.6 ms unsorted | results/sortcost.csv |
+| 18 | Sort key variants (octant+Morton-origin, Morton-only, midpoint two-point, Aila interleave) | Midpoint (origin+dir*10 Morton + octant) best on average of 2 runs (1.019 vs 1.061 octant-origin vs 1.051 Aila ns/ray); Morton-only clearly worse. Midpoint adopted as engine default key | results/keyvar.csv + results_keyvar2/keyvar.csv |
+| 19 | L2 persistence window (max carveout 17.3 MB over GAS) | -7.0% aimed / -5.6% incoherent (within-run A/B) - adopted best-effort in SpatialQueryEngine::buildScene, restored on destruction | results/l2persist.csv |
+| 20 | tmax tightening (3.5 / 10 / 100 / 1e30) | No effect (0.677-0.679 ns/ray all) - rejected | results/tmax.csv |
+| 21 | Workload-auto path (queryAuto coherence heuristic) | Selector correct (coherent->direct, incoherent->sorted) but sorted-through-API loses e2e (re-sorts per call; 24.99 vs 21.78 ms) - queryAuto revised to direct-only + coherence reporting; sorting kept for device-resident repeated launches where it wins (iter17) | results/autopath.csv |
+| 22 | 32-bit sort keys (21-bit key space) | Sort stage 0.493 -> 0.171 ms; total sort pipeline ~1.53 -> ~1.03 ms/1M rays; breakeven ~2 launches. Adopted in executeSyncSorted | results/sortcost.csv |
+
+Best-known configurations (updated): streaming batches -> combo pipeline
+(pinned + double-buffer + compact24 + packed8); single-shot host queries ->
+packed8 (smallest download); traversal-heavy persistent scenes -> L2 GAS
+window via query engine; incoherent repeated device-resident launches ->
+GPU-sorted (midpoint key, u32 radix, sort once). Remaining gains are at or
+below cross-run clock variance (+-25-40% between processes on this machine);
+within-process A/B differences above ~5% were the adoption threshold.

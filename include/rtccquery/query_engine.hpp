@@ -56,6 +56,15 @@ class SpatialQueryEngine
     // recent query are available via lastTimings().
     std::vector<QueryHit> query( const std::vector<rtcc::RayInput>& rays, ResultMode mode = ResultMode::Full );
 
+    // Workload-adaptive query: samples direction coherence (lastCoherence()).
+    // Measured verdict: GPU-sorted execution wins only for device-resident ray
+    // sets launched repeatedly (sort-once pattern); through this synchronous
+    // host-vector API it re-sorts per call and loses, so queryAuto stays direct
+    // and reports coherence for callers to act on. lastPath() == "direct".
+    std::vector<QueryHit> queryAuto( const std::vector<rtcc::RayInput>& rays, ResultMode mode = ResultMode::Full );
+    const char*           lastPath() const { return lastPath_; }
+    double                lastCoherence() const { return lastCoherence_; }
+
     const QueryTimings& lastTimings() const { return timings_; }
     bool                ready() const { return ready_; }
     std::size_t         triangleCount() const { return triCount_; }
@@ -68,6 +77,10 @@ class SpatialQueryEngine
     std::size_t           triCount_     = 0;
     double                sceneBuildMs_ = 0.0;
     bool                  ready_        = false;
+    const char*           lastPath_     = "direct";
+    double                lastCoherence_ = 1.0;
+    bool                  l2Applied_    = false;
+    std::size_t           prevL2Limit_  = 0;
 };
 
 } // namespace rtccq

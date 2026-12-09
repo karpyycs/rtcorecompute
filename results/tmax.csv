@@ -1,0 +1,5 @@
+tmax,batch,gpu_ms_per_launch,ns_per_ray,hit_frac,notes
+3.5,1048576,0.710960,0.678,1.0000,aimed hits at t=3; segment vs ray box tests
+10,1048576,0.712192,0.679,1.0000,aimed hits at t=3; segment vs ray box tests
+100,1048576,0.710634,0.678,1.0000,aimed hits at t=3; segment vs ray box tests
+1e+30,1048576,0.709939,0.677,1.0000,aimed hits at t=3; segment vs ray box tests
