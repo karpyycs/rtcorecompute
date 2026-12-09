@@ -110,6 +110,22 @@ launch rate. Array read is 8e9/s - the table wins as a table - but the
 primitive is verified: payloads can live in geometry and be recovered
 through hit attributes with zero side-table access during decode.
 
+## Round F — Geometry-resident payload lookup (54 bits/cell, exact)
+
+One ray returns a 54-bit payload stored entirely in scene data: instanceId
+(28 bits - the device LIMIT_MAX_INSTANCE_ID is 0xFFFFFFF; larger ids crash
+the IAS builder with launch failure 719, found by bisection), instance
+Y-scale (10 bits, recovered via barycentric v), instance Z-translation
+(12 bits, recovered via t). 1,048,576 random lookups over 1M instanced
+cells: 0 mismatches in all channels, 540M lookups/s launch rate vs CUDA
+flat-array gather 2.24B/s and CPU random gather 624M/s. The array wins as
+a table (expected); the primitive value is retrieval with no side-table
+read - payload arrives through traversal attributes in the same ray that
+locates the cell (the Round A point-location pattern plus payload).
+Precision notes: apex-in-x encoding dies at x>=16384 (float32 world-space
+quantization, Round E first attempt); scaleY must stay >=0.3125 or the
+probe exits the bottom triangle (1.9% channel failures until constrained).
+
 ## Where the RT cores actually win (measured summary)
 
 1. **Geometric search replacing all-pairs scans**: 340x (point location) and

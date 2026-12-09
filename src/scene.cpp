@@ -2,6 +2,8 @@
 // scene. Compaction uses the OPTIX_PROPERTY_TYPE_COMPACTED_SIZE emitted
 // property (9.0 has no compactedSize field in OptixAccelBufferSizes).
 #include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <utility>
 #include <stdexcept>
@@ -94,12 +96,12 @@ AccelResult buildAccel( RTContext& ctx, const OptixBuildInput& input, RTBuffer& 
 }
 
 void identityInstance( OptixInstance& inst, OptixTraversableHandle gas, std::uint32_t id,
-                       const float translation[3] )
+                       const float translation[3], const float scale[3] = nullptr )
 {
     std::memset( &inst, 0, sizeof( inst ) );
-    inst.transform[0]  = 1.0f;
-    inst.transform[5]  = 1.0f;
-    inst.transform[10] = 1.0f;
+    inst.transform[0]  = scale ? scale[0] : 1.0f;
+    inst.transform[5]  = scale ? scale[1] : 1.0f;
+    inst.transform[10] = scale ? scale[2] : 1.0f;
     inst.transform[3]  = translation[0];
     inst.transform[7]  = translation[1];
     inst.transform[11] = translation[2];
@@ -210,7 +212,41 @@ void RTScene::buildInstances( RTContext& ctx, const float* singleTriVertsXYZ,
 
     std::vector<OptixInstance> instances( specs.size() );
     for ( std::size_t i = 0; i < specs.size(); ++i )
-        identityInstance( instances[i], gasHandle_, specs[i].id, specs[i].translation );
+        identityInstance( instances[i], gasHandle_, specs[i].id, specs[i].translation, specs[i].scale );
+    instanceBuf_.ensureCapacity( instances.size() * sizeof( OptixInstance ) );
+    instanceBuf_.uploadSync( instances.data(), instances.size() * sizeof( OptixInstance ) );
+
+    buildIas( ctx, compact );
+    buildMs_ = wallMs( t0 );
+}
+
+void RTScene::buildInstancesSoup( RTContext& ctx, const float* vertsXYZ, std::size_t nVerts,
+                                  const std::vector<InstanceSpec>& specs, bool compact,
+                                  unsigned int extraBuildFlags )
+{
+    const auto t0 = std::chrono::steady_clock::now();
+    if ( specs.empty() || nVerts == 0 || nVerts % 3 != 0 )
+        throw std::runtime_error( "RTScene::buildInstancesSoup: bad input" );
+
+    vertexBuf_.release(); indexBuf_.release(); instanceBuf_.release();
+    gasHandle_ = 0; handle_ = 0; accelMs_ = 0.0;
+    extraFlags_ = extraBuildFlags;
+    vertCount_  = nVerts;
+    idxCount_   = 0;
+    instCount_  = specs.size();
+
+    vertexBuf_.ensureCapacity( nVerts * 3 * sizeof( float ) );
+    vertexBuf_.uploadSync( vertsXYZ, nVerts * 3 * sizeof( float ) );
+    if ( const char* dbg = std::getenv( "RTCC_SCENE_DEBUG" ) )
+        if ( dbg[0] == '1' ) std::fprintf( stderr, "[scene] soup GAS verts=%zu specs=%zu\n", nVerts, specs.size() );
+
+    buildGas( ctx, compact );
+    if ( const char* dbg = std::getenv( "RTCC_SCENE_DEBUG" ) )
+        if ( dbg[0] == '1' ) std::fprintf( stderr, "[scene] soup GAS built tris=%zu handle=%llu\n", triCount_, static_cast<unsigned long long>( gasHandle_ ) );
+
+    std::vector<OptixInstance> instances( specs.size() );
+    for ( std::size_t i = 0; i < specs.size(); ++i )
+        identityInstance( instances[i], gasHandle_, specs[i].id, specs[i].translation, specs[i].scale );
     instanceBuf_.ensureCapacity( instances.size() * sizeof( OptixInstance ) );
     instanceBuf_.uploadSync( instances.data(), instances.size() * sizeof( OptixInstance ) );
 

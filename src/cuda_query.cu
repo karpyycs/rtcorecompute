@@ -69,6 +69,22 @@ __global__ void cudaRaycastKernel( const float* __restrict__ verts, const rtcc::
     out[idx] = h;
 }
 
+// Random gather baseline for payload_demo: out[i] = vals[cells[i]].
+__global__ void gatherU64Kernel( const unsigned long long* __restrict__ vals, const int* __restrict__ cells,
+                                 unsigned long long* __restrict__ out, int n )
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if ( i < n )
+        out[i] = vals[cells[i]];
+}
+
+void cudaGatherU64Launch( const unsigned long long* dVals, const int* dCells, unsigned long long* dOut, int n,
+                          cudaStream_t stream )
+{
+    const int block = 256;
+    gatherU64Kernel<<<( n + block - 1 ) / block, block, 0, stream>>>( dVals, dCells, dOut, n );
+}
+
 void cudaRaycastLaunch( const float* dVerts, const rtcc::RayInput* dRays, rtcc::HitResult* dOut, int rayCount,
                         int triCount, cudaStream_t stream )
 {

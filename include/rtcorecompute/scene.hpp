@@ -23,6 +23,7 @@ namespace rtcc
 struct InstanceSpec
 {
     float         translation[3] = { 0.0f, 0.0f, 0.0f };
+    float         scale[3]       = { 1.0f, 1.0f, 1.0f };
     std::uint32_t id             = 0;
 };
 
@@ -47,6 +48,11 @@ class RTScene
     void buildInstances( RTContext& ctx, const float* singleTriVertsXYZ,
                          const std::vector<InstanceSpec>& specs, bool compact = true,
                          unsigned int extraBuildFlags = 0 );
+
+    // Multi-triangle soup GAS instanced with per-instance transforms/ids.
+    void buildInstancesSoup( RTContext& ctx, const float* vertsXYZ, std::size_t nVerts,
+                             const std::vector<InstanceSpec>& specs, bool compact = true,
+                             unsigned int extraBuildFlags = 0 );
 
     // Raw GAS handle (skips the IAS level; valid for flat scenes, instanceId==0).
     OptixTraversableHandle gasHandle() const { return gasHandle_; }
