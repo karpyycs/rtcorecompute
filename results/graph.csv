@@ -1,0 +1,3 @@
+mode,batch,reps,ms_per_launch,rays_per_sec,hit_frac,status,detail
+direct,65536,200,0.040960,1.6e+09,1.0000,ok,direct optixLaunch loop (params upload each)
+graph_replay,65536,200,0,0,0,launch_during_capture_failed,optixLaunch: OptixResult 7900 (CUDA error)

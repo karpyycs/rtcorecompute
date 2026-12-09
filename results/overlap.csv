@@ -1,0 +1,3 @@
+mode,batches,batch_rays,wall_ms_total,ms_per_batch,ns_per_ray_wall,hit_frac,notes
+sequential_1stream,100,65536,26.141,0.2614,3.989,1.0000,upload+launch same stream, no sync until end
+doublebuf_2stream,100,65536,17.779,0.1778,2.713,1.0000,upload stream overlaps compute; buffers reused every 2 batches

@@ -1,0 +1,10 @@
+streams,total_rays,chunk_rays,workload,rounds,wall_ms_per_round,ns_per_ray_wall,hit_frac_stream0,notes
+1,1048576,1048576,coherent_hit,4,0.451650,0.431,1.0000,wall incl final sync; per-stream buffers+params
+2,1048576,524288,coherent_hit,4,0.451575,0.431,1.0000,wall incl final sync; per-stream buffers+params
+4,1048576,262144,coherent_hit,4,0.452675,0.432,1.0000,wall incl final sync; per-stream buffers+params
+1,4194304,4194304,coherent_hit,3,2.184200,0.521,1.0000,wall incl final sync; per-stream buffers+params
+4,4194304,1048576,coherent_hit,3,1.752000,0.418,1.0000,wall incl final sync; per-stream buffers+params
+1,16384,16384,coherent_hit,100,0.018911,1.154,1.0000,wall incl final sync; per-stream buffers+params
+4,16384,4096,coherent_hit,100,0.067562,4.124,1.0000,wall incl final sync; per-stream buffers+params
+1,1048576,1048576,incoherent_random,4,0.384150,0.366,0.4123,wall incl final sync; per-stream buffers+params
+4,1048576,262144,incoherent_random,4,0.384650,0.367,0.4119,wall incl final sync; per-stream buffers+params
