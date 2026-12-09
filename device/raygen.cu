@@ -29,6 +29,16 @@ extern "C" __global__ void __raygen__rg()
     optixTrace( c_params.handle, origin, dir, r.tmin, r.tmax, 0.0f, 0xFFu,
                 OPTIX_RAY_FLAG_NONE, 0u, 0u, 0u, p0, p1, p2, p3, p4, p5 );
 
+    if ( ( c_params.flags & rtcc::kFlagMinimalResults ) != 0u )
+    {
+        rtcc::MinimalResult m{};
+        m.hit        = p0;
+        m.primId     = p1;
+        m.instanceId = p2;
+        m.t          = __uint_as_float( p3 );
+        reinterpret_cast<rtcc::MinimalResult*>( c_params.results )[idx] = m;
+        return;
+    }
     rtcc::HitResult out{};
     out.hit        = p0;
     out.primId     = p1;

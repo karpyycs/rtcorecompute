@@ -43,7 +43,7 @@ class RayEngine
 
     // Enqueue upload + launch on the context stream and return immediately.
     // No synchronization happens here.
-    Submission submit( OptixTraversableHandle handle, const RayInput* hostRays, std::size_t count );
+    Submission submit( OptixTraversableHandle handle, const RayInput* hostRays, std::size_t count, std::uint32_t flags = 0 );
     // Block until the submission's end event completes; destroys its events.
     void wait( Submission& sub );
     // wait() + download results into hostOut (count HitResults). Uses pinned staging.
@@ -51,13 +51,16 @@ class RayEngine
 
     // Convenience: submit+wait+download with full timing breakdown.
     BatchStats executeSync( OptixTraversableHandle handle, const std::vector<RayInput>& rays, std::vector<HitResult>& out );
+    // Minimal-mode variant: results are MinimalResult (16 B/ray, no barycentrics).
+    BatchStats executeSyncMinimal( OptixTraversableHandle handle, const std::vector<RayInput>& rays, std::vector<MinimalResult>& out );
 
     // Device-resident fast path (benchmarks): explicit buffer management.
-    void        ensureRayCapacity( std::size_t rays );
+    void        ensureRayCapacity( std::size_t rays, bool minimal = false );
     RayInput*   rayDevicePtr() { return rays_.dataAs<RayInput>(); }
     HitResult*  resultDevicePtr() { return results_.dataAs<HitResult>(); }
     void        uploadRaysAsync( const RayInput* hostRays, std::size_t count, cudaStream_t stream );
-    void        launchBatch( OptixTraversableHandle handle, std::size_t count, cudaStream_t stream );
+    void        launchBatch( OptixTraversableHandle handle, std::size_t count, cudaStream_t stream, std::uint32_t flags = 0 );
+    void        downloadMinimalSync( MinimalResult* hostOut, std::size_t count );
     void        downloadResultsSync( HitResult* hostOut, std::size_t count );
 
     const BatchStats& lastStats() const { return lastStats_; }

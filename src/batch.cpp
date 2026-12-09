@@ -20,10 +20,10 @@ double wallMs( std::chrono::steady_clock::time_point t0 )
 RayEngine::RayEngine( RTContext& ctx, RTPipeline& pipeline ) : ctx_( ctx ), pipeline_( pipeline ) {}
 RayEngine::~RayEngine() = default;
 
-void RayEngine::ensureRayCapacity( std::size_t rays )
+void RayEngine::ensureRayCapacity( std::size_t rays, bool minimal )
 {
     rays_.ensureCapacity( rays * sizeof( RayInput ) );
-    results_.ensureCapacity( rays * sizeof( HitResult ) );
+    results_.ensureCapacity( rays * ( minimal ? sizeof( MinimalResult ) : sizeof( HitResult ) ) );
 }
 
 void RayEngine::uploadRaysAsync( const RayInput* hostRays, std::size_t count, cudaStream_t stream )
@@ -32,13 +32,13 @@ void RayEngine::uploadRaysAsync( const RayInput* hostRays, std::size_t count, cu
     rays_.uploadAsync( hostRays, count * sizeof( RayInput ), stream );
 }
 
-void RayEngine::launchBatch( OptixTraversableHandle handle, std::size_t count, cudaStream_t stream )
+void RayEngine::launchBatch( OptixTraversableHandle handle, std::size_t count, cudaStream_t stream, std::uint32_t flags )
 {
     LaunchParams params{};
     params.handle  = static_cast<std::uint64_t>( handle );
     params.rays    = rayDevicePtr();
     params.results = resultDevicePtr();
-    params.flags   = 0;
+    params.flags   = flags;
     params.reserved = 0;
     pipeline_.launch( stream, params, static_cast<unsigned int>( count ) );
 }
@@ -48,7 +48,12 @@ void RayEngine::downloadResultsSync( HitResult* hostOut, std::size_t count )
     results_.downloadSync( hostOut, count * sizeof( HitResult ) );
 }
 
-RayEngine::Submission RayEngine::submit( OptixTraversableHandle handle, const RayInput* hostRays, std::size_t count )
+void RayEngine::downloadMinimalSync( MinimalResult* hostOut, std::size_t count )
+{
+    results_.downloadSync( hostOut, count * sizeof( MinimalResult ) );
+}
+
+RayEngine::Submission RayEngine::submit( OptixTraversableHandle handle, const RayInput* hostRays, std::size_t count, std::uint32_t flags )
 {
     if ( inFlight_ )
         throw std::runtime_error( "RayEngine::submit: a submission is already in flight (v1 is single-submission)" );
@@ -62,7 +67,7 @@ RayEngine::Submission RayEngine::submit( OptixTraversableHandle handle, const Ra
     const CUstream stream = ctx_.stream();
     checkCuda( cudaEventRecord( sub.startEvent, stream ), "cudaEventRecord(start)" );
     uploadRaysAsync( hostRays, count, stream );
-    launchBatch( handle, count, stream );
+    launchBatch( handle, count, stream, flags );
     checkCuda( cudaEventRecord( sub.endEvent, stream ), "cudaEventRecord(end)" );
     lastStats_.submitMs = wallMs( t0 );
     lastStats_.rays     = count;
@@ -108,6 +113,20 @@ BatchStats RayEngine::executeSync( OptixTraversableHandle handle, const std::vec
     wait( sub );
     const auto td = std::chrono::steady_clock::now();
     downloadResultsSync( out.data(), rays.size() );
+    lastStats_.downloadMs = wallMs( td );
+    lastStats_.totalMs    = wallMs( t0 );
+    return lastStats_;
+}
+
+BatchStats RayEngine::executeSyncMinimal( OptixTraversableHandle handle, const std::vector<RayInput>& rays, std::vector<MinimalResult>& out )
+{
+    const auto t0 = std::chrono::steady_clock::now();
+    out.resize( rays.size() );
+    ensureRayCapacity( rays.size(), true );
+    Submission sub = submit( handle, rays.data(), rays.size(), kFlagMinimalResults );
+    wait( sub );
+    const auto td = std::chrono::steady_clock::now();
+    downloadMinimalSync( out.data(), rays.size() );
     lastStats_.downloadMs = wallMs( td );
     lastStats_.totalMs    = wallMs( t0 );
     return lastStats_;

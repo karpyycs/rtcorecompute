@@ -1,0 +1,11 @@
+workload,batch,mode,reps,gpu_ms_per_launch,ns_per_ray,rays_per_sec,hit_frac,implied_GBps,result_bytes_per_ray,notes
+coherent_miss,262144,resident,16,0.103332,0.394,2.53691e+09,0.0000,162.4,32,single buffer pair reused; L2-warm across reps
+coherent_miss,262144,streaming8,16,0.076390,0.291,3.43165e+09,0.0000,219.6,32,8 buffer pairs cycled; working set >> L2
+coherent_miss,4194304,resident,3,1.246848,0.297,3.36393e+09,0.0000,215.3,32,single buffer pair reused; L2-warm across reps
+coherent_miss,4194304,streaming8,3,1.197035,0.285,3.50391e+09,0.0000,224.3,32,8 buffer pairs cycled; working set >> L2
+coherent_hit,1048576,resident,4,0.391136,0.373,2.68085e+09,1.0000,171.6,32,single buffer pair reused; L2-warm across reps
+coherent_hit,1048576,streaming8,4,0.390912,0.373,2.68238e+09,1.0000,171.7,32,8 buffer pairs cycled; working set >> L2
+coherent_hit,4194304,resident,3,1.756843,0.419,2.38741e+09,1.0000,152.8,32,single buffer pair reused; L2-warm across reps
+coherent_hit,4194304,streaming8,3,1.617579,0.386,2.59295e+09,1.0000,165.9,32,8 buffer pairs cycled; working set >> L2
+incoherent_random,1048576,resident,4,0.351120,0.335,2.98638e+09,0.4123,191.1,32,single buffer pair reused; L2-warm across reps
+incoherent_random,1048576,streaming8,4,0.513536,0.490,2.04187e+09,0.4123,130.7,32,8 buffer pairs cycled; working set >> L2

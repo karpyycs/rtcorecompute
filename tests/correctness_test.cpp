@@ -151,6 +151,18 @@ int main()
             expect( ok, "instanced: instance ids 7/8/9, prim 0, t=4" );
         }
 
+        // ---- minimal-result mode must agree with full mode on hit/ids/t ----
+        {
+            std::vector<MinimalResult> mout;
+            BatchStats mst = engine.executeSyncMinimal( scene.handle(), rays, mout );
+            bool ok = mout.size() == out.size();
+            for ( std::size_t i = 0; i < mout.size() && ok; ++i )
+                ok = mout[i].hit == out[i].hit && mout[i].primId == out[i].primId &&
+                     mout[i].instanceId == out[i].instanceId && mout[i].t == out[i].t;
+            expect( ok, "minimal mode matches full mode (hit/prim/instance/t)" );
+            std::printf( "minimal stats: submit=%.3fms gpu=%.3fms download=%.3fms\n", mst.submitMs, mst.gpuMs, mst.downloadMs );
+        }
+
         std::printf( "TEST SUMMARY: %d checks, %d failures -> %s\n", g_checks, g_failures,
                      g_failures == 0 ? "PASS" : "FAIL" );
         return g_failures == 0 ? 0 : 1;

@@ -192,9 +192,20 @@ void RTPipeline::launch( CUstream stream, const LaunchParams& params, unsigned i
 {
     if ( !pipeline_ )
         throw std::runtime_error( "RTPipeline::launch: pipeline not built" );
-    paramsBuf_.ensureCapacity( sizeof( LaunchParams ) );
-    paramsBuf_.uploadAsync( &params, sizeof( LaunchParams ), stream );
-    checkOptix( optixLaunch( pipeline_, stream, reinterpret_cast<CUdeviceptr>( paramsBuf_.data() ),
+    auto it = streamSlots_.find( stream );
+    std::size_t slot = 0;
+    if ( it == streamSlots_.end() )
+    {
+        slot = paramsBufs_.size();
+        streamSlots_.emplace( stream, slot );
+        paramsBufs_.emplace_back();
+    }
+    else
+        slot = it->second;
+    RTBuffer& pbuf = paramsBufs_[slot];
+    pbuf.ensureCapacity( sizeof( LaunchParams ) );
+    pbuf.uploadAsync( &params, sizeof( LaunchParams ), stream );
+    checkOptix( optixLaunch( pipeline_, stream, reinterpret_cast<CUdeviceptr>( pbuf.data() ),
                              sizeof( LaunchParams ), &sbt_, width, 1, 1 ),
                 "optixLaunch" );
 }

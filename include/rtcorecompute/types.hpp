@@ -46,6 +46,21 @@ struct alignas( 32 ) HitResult
 };
 static_assert( sizeof( HitResult ) == 32, "HitResult layout" );
 
+// Minimal result (16 B/ray): hit + ids + t only, no barycentrics/reserved.
+// Selected per launch via LaunchParams::flags bit 0 (kFlagMinimalResults).
+// Halves result-write traffic vs HitResult; the measured question of Phase 2
+// is whether that bandwidth saving shows up as throughput.
+struct alignas( 16 ) MinimalResult
+{
+    std::uint32_t hit;
+    std::uint32_t primId;
+    std::uint32_t instanceId;
+    float         t;
+};
+static_assert( sizeof( MinimalResult ) == 16, "MinimalResult layout" );
+
+constexpr std::uint32_t kFlagMinimalResults = 1u << 0;
+
 constexpr std::uint32_t kNoId = 0xFFFFFFFFu;
 
 // Launch parameters. Layout-neutral twin of device/params.hpp LaunchParams:

@@ -2,7 +2,9 @@
 // and reused for every launch. The SBT contains exactly 1 raygen, 1 miss and
 // 1 hitgroup record; scenes are selected per launch through launch params.
 #pragma once
+#include <map>
 #include <string>
+#include <vector>
 #include <cuda_runtime.h>
 #include <optix.h>
 #include "rtcorecompute/buffer.hpp"
@@ -39,7 +41,8 @@ class RTPipeline
     OptixProgramGroup      groups_[3] = { nullptr, nullptr, nullptr };
     OptixPipeline          pipeline_  = nullptr;
     RTBuffer               sbtBuf_;
-    RTBuffer               paramsBuf_;
+    std::map<CUstream, std::size_t> streamSlots_;
+    std::vector<RTBuffer>  paramsBufs_; // one params buffer per stream (multi-stream safe)
     OptixShaderBindingTable sbt_{};
     double                 moduleLoadMs_ = 0.0;
     double                 buildMs_      = 0.0;
