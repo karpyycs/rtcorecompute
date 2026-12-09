@@ -1,3 +1,18 @@
-engine,cells,bits_per_cell,launch_ms_per_1m_probes,probes_per_sec,mismatches,notes
-rt_stored_geometry,1000000,22,1.36394,7.33172e+08,0,10 bits in apex x (baryU) + 12 bits in z (t); primId=cell
-cpu_array_read,1000000,22,0.12478,8.0141e+09,0,sequential scan reference
+rt_stored_geometry,1000000,18,1.34267,7.44785e+08,0,axis=0 bitsA=6 bitsB=12 mismA=0 mismB=0
+rt_stored_geometry,1000000,20,1.29741,7.70768e+08,0,axis=0 bitsA=8 bitsB=12 mismA=0 mismB=0
+rt_stored_geometry,1000000,22,1.35148,7.39932e+08,0,axis=0 bitsA=10 bitsB=12 mismA=0 mismB=0
+rt_stored_geometry,1000000,24,1.53661,6.50781e+08,0,axis=0 bitsA=12 bitsB=12 mismA=0 mismB=0
+rt_stored_geometry,1000000,26,1.42494,7.01784e+08,0,axis=0 bitsA=14 bitsB=12 mismA=0 mismB=0
+rt_stored_geometry,1000000,28,1.26415,7.91043e+08,0,axis=0 bitsA=16 bitsB=12 mismA=0 mismB=0
+rt_stored_geometry,1000000,30,1.30785,7.64612e+08,0,axis=0 bitsA=18 bitsB=12 mismA=0 mismB=0
+rt_stored_geometry,1000000,32,1.57143,6.36363e+08,0,axis=0 bitsA=20 bitsB=12 mismA=0 mismB=0
+rt_stored_geometry,1000000,36,1.36602,7.32056e+08,433059,axis=0 bitsA=24 bitsB=12 mismA=940262 mismB=0
+rt_stored_geometry,1000000,18,1.35741,7.36695e+08,0,axis=0 bitsA=10 bitsB=8 mismA=0 mismB=0
+rt_stored_geometry,1000000,26,1.48296,6.74328e+08,0,axis=0 bitsA=10 bitsB=16 mismA=0 mismB=0
+rt_stored_geometry,1000000,28,1.32915,7.52363e+08,0,axis=0 bitsA=10 bitsB=18 mismA=0 mismB=0
+rt_stored_geometry,1000000,30,1.33752,7.47651e+08,0,axis=0 bitsA=10 bitsB=20 mismA=0 mismB=0
+rt_stored_geometry,1000000,32,1.40792,7.10269e+08,499619,axis=0 bitsA=10 bitsB=22 mismA=0 mismB=499619
+rt_stored_geometry,1000000,16,1.15235,8.6779e+08,0,axis=1 bitsA=4 bitsB=12 mismA=0 mismB=0
+rt_stored_geometry,1000000,18,1.07131,9.33438e+08,476506,axis=1 bitsA=6 bitsB=12 mismA=476506 mismB=0
+rt_stored_geometry,1000000,20,1.0623,9.41356e+08,802977,axis=1 bitsA=8 bitsB=12 mismA=802977 mismB=0
+rt_stored_geometry,1000000,22,1.17637,8.50072e+08,934282,axis=1 bitsA=10 bitsB=12 mismA=934282 mismB=0

@@ -126,6 +126,32 @@ Precision notes: apex-in-x encoding dies at x>=16384 (float32 world-space
 quantization, Round E first attempt); scaleY must stay >=0.3125 or the
 probe exits the bottom triangle (1.9% channel failures until constrained).
 
+## Round G — Payload-augmented point location (one ray: locate + payload)
+
+Instanced jittered mesh (131072 instances of a unit triangle, full affine
+transforms): one downward ray returns triangle payload (instanceId 28 bits +
+Z-translation 12 bits from t). 1,048,576 queries: payload exact on geometric
+subset (1024/1024), miss=5 boundary points, RT launch 853M queries/s vs CUDA
+brute raycast 739K q/s (~1150x kernel factor). Caveat: primId is 0 for
+single-tri instances, so mesh-triangle identity for field interpolation must
+come from payload->index mapping (Round A soup design remains the right
+choice when barycentric field interpolation is needed; Instanced+payload
+wins when the payload itself is the answer).
+
+## Round H — Stored-geometry precision scaling (bits per channel)
+
+1M cells swept over channel widths (results/encoding.csv append log):
+- Y apex channel (baryV): exact through 20 bits, fails at 24 (spacing
+  4.2e-8 < barycentric float error ~1.2e-7). Cliff at the 24-bit mantissa.
+- Z channel (t): exact through 20 bits, fails at 22 (spacing 1.2e-7 <
+  t epsilon at ~3.0). 
+- X apex channel (baryU): exact only at 4 bits at 1M-cell scale; world-x
+  float32 ulp at 1e6 is 0.0625, apex error ~0.031 - fails from 6 bits.
+Max exact geometry-only payload: 20 + 20 = 40 bits/cell (soup) or
+28 (instanceId) + ~16-20 (scaleY, by extrapolation from the 1.2e-7 error
+floor - measured exact at 10) + 20 (z) instanced. All cliffs sit exactly
+where float32 analysis predicts.
+
 ## Where the RT cores actually win (measured summary)
 
 1. **Geometric search replacing all-pairs scans**: 340x (point location) and

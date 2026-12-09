@@ -96,9 +96,20 @@ AccelResult buildAccel( RTContext& ctx, const OptixBuildInput& input, RTBuffer& 
 }
 
 void identityInstance( OptixInstance& inst, OptixTraversableHandle gas, std::uint32_t id,
-                       const float translation[3], const float scale[3] = nullptr )
+                       const float translation[3], const float scale[3] = nullptr,
+                       const float* matrix = nullptr )
 {
     std::memset( &inst, 0, sizeof( inst ) );
+    if ( matrix )
+    {
+        std::memcpy( inst.transform, matrix, sizeof( inst.transform ) );
+        inst.instanceId        = id;
+        inst.sbtOffset         = 0;
+        inst.visibilityMask    = 0xFFu;
+        inst.flags             = OPTIX_INSTANCE_FLAG_NONE;
+        inst.traversableHandle = gas;
+        return;
+    }
     inst.transform[0]  = scale ? scale[0] : 1.0f;
     inst.transform[5]  = scale ? scale[1] : 1.0f;
     inst.transform[10] = scale ? scale[2] : 1.0f;
@@ -212,7 +223,8 @@ void RTScene::buildInstances( RTContext& ctx, const float* singleTriVertsXYZ,
 
     std::vector<OptixInstance> instances( specs.size() );
     for ( std::size_t i = 0; i < specs.size(); ++i )
-        identityInstance( instances[i], gasHandle_, specs[i].id, specs[i].translation, specs[i].scale );
+        identityInstance( instances[i], gasHandle_, specs[i].id, specs[i].translation, specs[i].scale,
+                         specs[i].hasMatrix ? specs[i].matrix : nullptr );
     instanceBuf_.ensureCapacity( instances.size() * sizeof( OptixInstance ) );
     instanceBuf_.uploadSync( instances.data(), instances.size() * sizeof( OptixInstance ) );
 
@@ -246,7 +258,8 @@ void RTScene::buildInstancesSoup( RTContext& ctx, const float* vertsXYZ, std::si
 
     std::vector<OptixInstance> instances( specs.size() );
     for ( std::size_t i = 0; i < specs.size(); ++i )
-        identityInstance( instances[i], gasHandle_, specs[i].id, specs[i].translation, specs[i].scale );
+        identityInstance( instances[i], gasHandle_, specs[i].id, specs[i].translation, specs[i].scale,
+                         specs[i].hasMatrix ? specs[i].matrix : nullptr );
     instanceBuf_.ensureCapacity( instances.size() * sizeof( OptixInstance ) );
     instanceBuf_.uploadSync( instances.data(), instances.size() * sizeof( OptixInstance ) );
 

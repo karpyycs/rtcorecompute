@@ -24,6 +24,8 @@ struct InstanceSpec
 {
     float         translation[3] = { 0.0f, 0.0f, 0.0f };
     float         scale[3]       = { 1.0f, 1.0f, 1.0f };
+    float         matrix[12]     = {}; // full 3x4 row-major if hasMatrix
+    bool          hasMatrix      = false;
     std::uint32_t id             = 0;
 };
 

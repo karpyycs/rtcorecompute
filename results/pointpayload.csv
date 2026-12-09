@@ -1,0 +1,3 @@
+engine,queries,tris,launch_or_kernel_ms,queries_per_sec,payload_mismatches,hit_frac,notes
+rt_instanced_payload,1048576,131072,1.22959,8.52787e+08,0,0.999995,instanced mesh; payload=instanceId28+z12 from t; subset geometric check
+cuda_brute_raycast,1048576,131072,1418.32,739309,5,0.999995,brute over soup; payload would need primId gather (host)

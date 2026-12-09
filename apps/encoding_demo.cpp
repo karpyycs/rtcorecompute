@@ -1,25 +1,20 @@
-// encoding_demo.cpp — Round E: multi-bit values stored IN GEOMETRY, recovered
-// through hardware intersection attributes.
+// encoding_demo.cpp — stored-geometry encoding (Round E) + precision scaling (Round H).
 //
-// Per cell i (unit quad at x in [i,i+1], y in [0,1]):
-//  - stored bits A (10 bits): y-position of the cell's apex vertex (in
-//    [0.3,1.0]). Probe ray at (i+0.5, 0.25) hits the lower triangle;
-//    barycentric v = 0.25/apexY, so apexY = 0.25/v from hardware attributes.
-//    (An earlier x-position encoding failed at x>=16384: float32 world-space
-//    quantization destroys apex recovery; y-coordinates stay small/exact.)
-//  - stored bits B (12 bits): quad z-height = B/4096 * 0.5. Probe origin z=3,
-//    so t = 3 - z and B recovered from the hardware intersection distance.
-//  - cell index: primId / 2.
-// Nothing is read from a side table during decode: the 22-bit payload exists
-// only as vertex positions in the BVH. Ground truth kept host-side solely for
-// verification. Baselines: direct array read (the table this geometry encodes)
-// for rate reference.
+// Payload per cell stored purely in vertex positions:
+//  - bitsA (axis=0, "y"): apex-Y of the 4-tri fan in [0.3,1.0], recovered via
+//    barycentric v at probe (x+0.5, 0.25): apexY = 0.25/v
+//  - bitsA (axis=1, "x"): apex-X of a 2-tri quad in [0,1], recovered via
+//    barycentric u at same probe: apex = 2 - 4u (float32 world-x quantization
+//    limits this channel at large cell indices - measured in Round H)
+//  - bitsB: cell z-height in [0,0.5), recovered from hit t (probe origin z=3)
+// Usage: encoding_demo [cells] [bitsA] [bitsB] [axis 0=y|1=x]
 #define _CRT_SECURE_NO_WARNINGS 1
 #include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -45,29 +40,46 @@ std::uint64_t splitmix64( std::uint64_t x )
 }
 } // namespace
 
-int main()
+int main( int argc, char** argv )
 {
     try
     {
         using namespace rtcc;
-        const std::size_t cells = 1000000;
+        const std::size_t cells = argc > 1 ? static_cast<std::size_t>( std::atoi( argv[1] ) ) : 1000000;
+        const int nBitsA = argc > 2 ? std::atoi( argv[2] ) : 10;
+        const int nBitsB = argc > 3 ? std::atoi( argv[3] ) : 12;
+        const int axis = argc > 4 ? std::atoi( argv[4] ) : 0;
+        const std::uint32_t maskA = ( 1u << nBitsA ) - 1u;
+        const std::uint32_t maskB = ( 1u << nBitsB ) - 1u;
+        const float maxA = static_cast<float>( maskA );
+        const float denomB = static_cast<float>( 1u << nBitsB );
+
         std::vector<std::uint32_t> truth( cells );
         std::vector<float> soup;
-        soup.reserve( cells * 36 );
+        soup.reserve( cells * ( axis ? 18 : 36 ) );
         for ( std::size_t i = 0; i < cells; ++i )
         {
             const std::uint64_t h = splitmix64( i + 0x1234567ull );
-            const std::uint32_t bitsA = static_cast<std::uint32_t>( h & 0x3FFu );          // 10 bits
-            const std::uint32_t bitsB = static_cast<std::uint32_t>( ( h >> 16 ) & 0xFFFu ); // 12 bits
-            truth[i] = ( bitsA << 12 ) | bitsB;
-            const float apexY = 0.3f + static_cast<float>( bitsA ) * ( 0.7f / 1023.0f );
-            const float z = static_cast<float>( bitsB ) / 4096.0f * 0.5f;
-            const float x0 = static_cast<float>( i ), x1 = x0 + 1.0f, xm = x0 + 0.5f;
-            // 4 tris fanning from apex (xm,apexY): bottom, left, right, top
-            soup.insert( soup.end(), { x0, 0.f, z, x1, 0.f, z, xm, apexY, z } );
-            soup.insert( soup.end(), { x0, 0.f, z, xm, apexY, z, x0, 1.f, z } );
-            soup.insert( soup.end(), { x1, 0.f, z, x1, 1.f, z, xm, apexY, z } );
-            soup.insert( soup.end(), { x0, 1.f, z, xm, apexY, z, x1, 1.f, z } );
+            const std::uint32_t valA = static_cast<std::uint32_t>( h & maskA );
+            const std::uint32_t valB = static_cast<std::uint32_t>( ( h >> 32 ) & maskB );
+            truth[i] = ( valA << nBitsB ) | valB;
+            const float z = static_cast<float>( valB ) / denomB * 0.5f;
+            const float x0 = static_cast<float>( i ), x1 = x0 + 1.0f;
+            if ( axis == 1 )
+            {
+                const float apex = static_cast<float>( valA ) / maxA;
+                soup.insert( soup.end(), { x0, 0.f, z, x1, 0.f, z, x0 + apex, 1.f, z } );
+                soup.insert( soup.end(), { x0, 0.f, z, x0 + apex, 1.f, z, x1, 1.f, z } );
+            }
+            else
+            {
+                const float apexY = 0.3f + static_cast<float>( valA ) * ( 0.7f / maxA );
+                const float xm = x0 + 0.5f;
+                soup.insert( soup.end(), { x0, 0.f, z, x1, 0.f, z, xm, apexY, z } );
+                soup.insert( soup.end(), { x0, 0.f, z, xm, apexY, z, x0, 1.f, z } );
+                soup.insert( soup.end(), { x1, 0.f, z, x1, 1.f, z, xm, apexY, z } );
+                soup.insert( soup.end(), { x0, 1.f, z, xm, apexY, z, x1, 1.f, z } );
+            }
         }
         std::vector<RayInput> rays;
         rays.reserve( cells );
@@ -82,23 +94,21 @@ int main()
         const auto gb0 = std::chrono::steady_clock::now();
         scene.buildTriangles( ctx, soup.data(), soup.size() / 3, nullptr, 0, true );
         const double gasMs = wallMs( gb0 );
-        RayEngine eng( ctx, pipe );
-        std::printf( "geometry: %zu cells, %zu tris, GAS %zuB build %.1f ms\n", cells, soup.size() / 9, scene.gasBytes(), gasMs );
 
-        // launch-rate measurement (resident rays)
+        RayEngine eng( ctx, pipe );
         eng.ensureRayCapacity( cells );
         eng.uploadRaysAsync( rays.data(), cells, ctx.stream() );
         checkCuda( cudaStreamSynchronize( ctx.stream() ), "sync" );
         double perLaunch = 0.0;
         {
-            for ( int w = 0; w < 2; ++w ) eng.launchBatch( scene.handle(), cells, ctx.stream() );
+            for ( int w = 0; w < 2; ++w ) eng.launchBatch( scene.handle(), static_cast<unsigned int>( cells ), ctx.stream() );
             checkCuda( cudaStreamSynchronize( ctx.stream() ), "sync" );
             cudaEvent_t e0 = nullptr, e1 = nullptr;
             checkCuda( cudaEventCreate( &e0 ), "event" );
             checkCuda( cudaEventCreate( &e1 ), "event" );
             const int reps = 5;
             checkCuda( cudaEventRecord( e0, ctx.stream() ), "record" );
-            for ( int i = 0; i < reps; ++i ) eng.launchBatch( scene.handle(), cells, ctx.stream() );
+            for ( int i = 0; i < reps; ++i ) eng.launchBatch( scene.handle(), static_cast<unsigned int>( cells ), ctx.stream() );
             checkCuda( cudaEventRecord( e1, ctx.stream() ), "record" );
             checkCuda( cudaEventSynchronize( e1 ), "sync" );
             float ms = 0.f;
@@ -106,51 +116,47 @@ int main()
             cudaEventDestroy( e0 ); cudaEventDestroy( e1 );
             perLaunch = ms / reps;
         }
-
         std::vector<HitResult> hits;
-        BatchStats st = eng.executeSync( scene.handle(), rays, hits );
-        std::size_t mism = 0, miss = 0;
+        eng.executeSync( scene.handle(), rays, hits );
+
+        std::size_t mism = 0, miss = 0, mismA = 0, mismB = 0, mismCell = 0;
         float maxApexErr = 0.f;
         for ( std::size_t i = 0; i < cells; ++i )
         {
             const HitResult& h = hits[i];
             if ( !h.hit ) { ++miss; continue; }
-            const std::size_t cell = h.primId / 4;
-            const float apexY = 0.25f / h.baryV;
-            const long bitsA = std::lround( ( apexY - 0.3f ) / 0.7f * 1023.0f );
-            const long bitsB = std::lround( ( 3.0f - h.t ) / 0.5f * 4096.0f );
-            const std::uint32_t decoded =
-                ( static_cast<std::uint32_t>( bitsA ) << 12 ) | static_cast<std::uint32_t>( bitsB );
-            const float apexErr = std::fabs( apexY - ( 0.3f + static_cast<float>( truth[i] >> 12 ) * ( 0.7f / 1023.0f ) ) );
-            if ( apexErr > maxApexErr ) maxApexErr = apexErr;
-            if ( cell != i || decoded != truth[i] )
+            const std::size_t cell = axis ? h.primId / 2 : h.primId / 4;
+            float apexDecoded;
+            long bitsA;
+            if ( axis == 1 )
             {
-                ++mism;
-                if ( mism <= 5 )
-                    std::printf( "  mismatch cell=%zu prim=%u apex=%.6f bitsA=%ld(truth %u) bitsB=%ld(truth %u) t=%.6f baryU=%.6f baryV=%.6f\n",
-                                 i, h.primId, apexY, bitsA, truth[i] >> 12, bitsB, truth[i] & 0xFFFu, h.t, h.baryU, h.baryV );
+                apexDecoded = 2.0f - 4.0f * h.baryU;
+                bitsA = std::lround( apexDecoded * maxA );
             }
+            else
+            {
+                apexDecoded = 0.25f / h.baryV;
+                bitsA = std::lround( ( apexDecoded - 0.3f ) / 0.7f * maxA );
+            }
+            const long bitsB = std::lround( ( 3.0f - h.t ) / 0.5f * denomB );
+            const std::uint32_t decoded =
+                ( static_cast<std::uint32_t>( bitsA ) << nBitsB ) | static_cast<std::uint32_t>( bitsB );
+            const float apexTruth = axis == 1 ? static_cast<float>( truth[i] >> nBitsB ) / maxA
+                                              : 0.3f + static_cast<float>( truth[i] >> nBitsB ) * ( 0.7f / maxA );
+            const float apexErr = std::fabs( apexDecoded - apexTruth );
+            if ( apexErr > maxApexErr ) maxApexErr = apexErr;
+            if ( cell != i ) ++mismCell;
+            else if ( bitsA != static_cast<long>( truth[i] >> nBitsB ) ) ++mismA;
+            else if ( bitsB != static_cast<long>( truth[i] & maskB ) ) ++mismB;
+            if ( cell != i || decoded != truth[i] ) ++mism;
         }
-        std::printf( "cells=%zu miss=%zu mismatches=%zu maxApexErr=%.3g | launch=%.3fms (%.0f probes/s) executeSync total=%.3fms\n",
-                     cells, miss, mism, maxApexErr, perLaunch, cells / ( perLaunch / 1000.0 ), st.totalMs );
-
-        // table-read reference rate: sequential scan of the 22-bit values array
-        double tableMs = 0.0;
-        {
-            const auto t0 = std::chrono::steady_clock::now();
-            std::uint64_t acc = 0;
-            for ( int r = 0; r < 5; ++r )
-                for ( std::uint32_t v : truth ) acc += v;
-            tableMs = wallMs( t0 ) / 5;
-            std::printf( "array-read reference: %.3f ms per 1M values (checksum %llu)\n", tableMs,
-                         static_cast<unsigned long long>( acc ) );
-        }
-
-        std::ofstream csv( "results/encoding.csv" );
-        csv << "engine,cells,bits_per_cell,launch_ms_per_1m_probes,probes_per_sec,mismatches,notes\n";
-        csv << "rt_stored_geometry," << cells << ",22," << perLaunch << "," << cells / ( perLaunch / 1000.0 ) << "," << mism
-            << ",10 bits in apex x (baryU) + 12 bits in z (t); primId=cell\n";
-        csv << "cpu_array_read," << cells << ",22," << tableMs << "," << cells / ( tableMs / 1000.0 ) << ",0,sequential scan reference\n";
+        std::printf( "cells=%zu bitsA=%d bitsB=%d axis=%d miss=%zu mismatches=%zu (cell=%zu A=%zu B=%zu) maxApexErr=%.3g GAS=%.1fms launch=%.3fms (%.0f probes/s)\n",
+                     cells, nBitsA, nBitsB, axis, miss, mism, mismCell, mismA, mismB, maxApexErr, gasMs, perLaunch,
+                     cells / ( perLaunch / 1000.0 ) );
+        fflush( stdout );
+        std::ofstream csv( "results/encoding.csv", std::ios::app );
+        csv << "rt_stored_geometry," << cells << "," << ( nBitsA + nBitsB ) << "," << perLaunch << "," << cells / ( perLaunch / 1000.0 ) << "," << mism
+            << ",axis=" << axis << " bitsA=" << nBitsA << " bitsB=" << nBitsB << " mismA=" << mismA << " mismB=" << mismB << "\n";
 
         const bool ok = mism == 0 && miss == 0;
         std::printf( "ENCODING CHECK: %s\n", ok ? "PASS" : "FAIL" );
