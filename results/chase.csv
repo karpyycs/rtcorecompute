@@ -1,0 +1,5 @@
+engine,chains,steps_per_chain,total_ms,ns_per_step,final_mismatches,notes
+rt_sequential,20,2000,2420.94,60523.5,0,1 ray/step submit+sync+retrieve
+rt_batched20,20,2000,121.933,3048.33,0,20 rays/launch across chains
+cuda_dependent_gather,20,2000,0.677824,16.9456,0,kernel events; dependent loads on device
+cpu_dependent_gather,20,2000,2.3687,59.2175,0,host array chase wall

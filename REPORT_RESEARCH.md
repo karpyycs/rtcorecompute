@@ -173,6 +173,40 @@ CPU subset exact. RT launch 1.26B queries/s vs CUDA brute kernel 729K q/s
 (~1700x). This is the combined Round A + Round E primitive: locate,
 interpolate, and retrieve stored payload in a single traversal.
 
+## Round K — Dependent pointer chasing (no-improvement round)
+
+1M-cell ring stored as instanced geometry (instanceId = next pointer).
+20 chains x 2000 dependent hops, all finals exact. RT sequential:
+2420 ms (60.5 us/step, launch+sync bound); RT batched across chains:
+121.9 ms (3.05 us/step); CUDA dependent gather: 0.678 ms (17 ns/step);
+CPU: 2.37 ms (59 ns/step). Dependent chains are latency-bound and the RT
+round-trip per hop is fatal even batched (~180x behind CUDA). No viable
+RT advantage; recorded as a no-improvement round. (results/chase.csv)
+
+## Round L — Two-bounce dependent traces in one launch (viable)
+
+Raygen traces a second probe addressed by the first hit's instanceId
+(flag kFlagTwoBounce). 1M queries: exact (id1,id2) pairs, 378M q/s single
+launch vs 14.3 ms for two host-sequential launches (5x). CUDA two dependent
+gathers: 3.9B q/s (10x RT). New viable RT primitive (device-side dependent
+tracing) though not CUDA-competitive here. (results/twobounce.csv)
+
+## Round M — Device-side chase loop (viable, RT-relative)
+
+kFlagDeviceChase loops dependent traces inside raygen (100 hops/ray,
+65536 chains): exact, 8.27 ms vs RT host-loop 62.7 ms (7.6x RT-relative
+gain from eliminating host round-trips) vs CUDA chase kernel 0.447 ms
+(18x ahead of RT). Viable where host round-trips dominate; not competitive
+with device-resident CUDA chains. (results/chase2.csv)
+
+## Round N — SER optixReorder between bounces (no-improvement round)
+
+SER property reports STANDARD supported. Reorder between the two hops:
+2.957 ms vs 2.906 ms plain two-bounce (within noise, ~2% slower), exact.
+Combined with the earlier post-trace SER result (harmful), SER shows no
+benefit for store-only ray programs on this stack. Rejected.
+(results/twobounce.csv SER row in stdout log; see REPORT_EXTREME iter11.)
+
 ## Where the RT cores actually win (measured summary)
 
 1. **Geometric search replacing all-pairs scans**: 340x (point location) and

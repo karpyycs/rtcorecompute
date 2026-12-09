@@ -1,0 +1,4 @@
+engine,chains,steps,total_ms,ns_per_hop,mismatches,notes
+rt_device_chase,65536,100,8.27392,1.2625,0,100 traces/ray in one launch (events)
+rt_host_loop,65536,100,62.7251,9.57109,0,100 launches, host round-trip per hop (wall)
+cuda_chase,65536,100,0.446752,0.0681689,0,kernel events; dependent loads

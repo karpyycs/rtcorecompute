@@ -82,6 +82,12 @@ constexpr std::uint32_t kFlagCompactRays = 1u << 3;
 // Bit 8: procedural rays generated in-kernel from launch index + params.reserved
 // seed (splitmix64). Ray buffer is not read. Only for formula-generated ray sets.
 constexpr std::uint32_t kFlagProceduralRays = 1u << 8;
+// Bit 9: two-bounce - after first hit, trace a second probe ray at the cell
+// named by the first hit's instanceId; result primId=second id, instanceId=first id.
+constexpr std::uint32_t kFlagTwoBounce = 1u << 9;
+// Bit 10: device chase - loop traces in-kernel following instanceId pointers;
+// LaunchParams::reserved carries the hop count (including the first trace).
+constexpr std::uint32_t kFlagDeviceChase = 1u << 10;
 // Bit 5: streaming cache hints (__ldcs rays / __stcs results).
 constexpr std::uint32_t kFlagStreamingCache = 1u << 5;
 // Bit 6: optixReorder(hint) before trace (coherence-hint based grouping).

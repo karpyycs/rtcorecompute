@@ -104,6 +104,41 @@ extern "C" __global__ void __raygen__rg()
                     OPTIX_RAY_FLAG_NONE, 0u, 0u, 0u, p0, p1, p2, p3, p4, p5 );
     }
 
+    if ( ( c_params.flags & rtcc::kFlagTwoBounce ) != 0u && p0 != 0u )
+    {
+        // second dependent trace addressed by first hit's instanceId (next-cell pointer)
+        unsigned int q0 = 0u, q1 = rtcc::kNoId, q2 = rtcc::kNoId, q3 = 0u, q4 = 0u, q5 = 0u;
+        const float3 o2 = make_float3( static_cast<float>( p2 ) + 0.5f, 0.25f, 3.0f );
+        if ( ( c_params.flags & rtcc::kFlagReorderPost ) != 0u )
+            optixReorder();
+        optixTrace( c_params.handle, o2, make_float3( 0.0f, 0.0f, -1.0f ), 0.0f, 10.0f, 0.0f, 0xFFu,
+                    OPTIX_RAY_FLAG_NONE, 0u, 0u, 0u, q0, q1, q2, q3, q4, q5 );
+        if ( q0 != 0u )
+        {
+            p1 = q2; // second hop instanceId -> primId slot
+            p3 = q3; // second hop t
+        }
+        else
+        {
+            p0 = 0u;
+        }
+    }
+
+    if ( ( c_params.flags & rtcc::kFlagDeviceChase ) != 0u && p0 != 0u )
+    {
+        for ( unsigned int hop = 1; hop < c_params.reserved; ++hop )
+        {
+            unsigned int q0 = 0u, q1 = rtcc::kNoId, q2 = rtcc::kNoId, q3 = 0u, q4 = 0u, q5 = 0u;
+            const float3 o2 = make_float3( static_cast<float>( p2 ) + 0.5f, 0.25f, 3.0f );
+            optixTrace( c_params.handle, o2, make_float3( 0.0f, 0.0f, -1.0f ), 0.0f, 10.0f, 0.0f, 0xFFu,
+                        OPTIX_RAY_FLAG_NONE, 0u, 0u, 0u, q0, q1, q2, q3, q4, q5 );
+            if ( q0 == 0u ) { p0 = 0u; break; }
+            p2 = q2;
+            p1 = q1;
+            p3 = q3;
+        }
+    }
+
     if ( ( c_params.flags & rtcc::kFlagReorderPost ) != 0u )
         optixReorder();
 

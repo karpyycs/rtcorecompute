@@ -85,6 +85,42 @@ void cudaGatherU64Launch( const unsigned long long* dVals, const int* dCells, un
     gatherU64Kernel<<<( n + block - 1 ) / block, block, 0, stream>>>( dVals, dCells, dOut, n );
 }
 
+// Dependent pointer chase: thread c follows nxt[] for steps iterations.
+__global__ void chaseKernel( const int* __restrict__ nxt, const int* __restrict__ starts, int* __restrict__ finals,
+                             int nChains, int steps )
+{
+    const int tid = blockIdx.x * blockDim.x + threadIdx.x;
+    if ( tid >= nChains )
+        return;
+    int cur = starts[tid];
+    for ( int s = 0; s < steps; ++s )
+        cur = nxt[cur];
+    finals[tid] = cur;
+}
+
+void cudaChaseLaunch( const int* dNext, const int* dStarts, int* dFinals, int nChains, int steps, cudaStream_t stream )
+{
+    chaseKernel<<<( nChains + 255 ) / 256, 256, 0, stream>>>( dNext, dStarts, dFinals, nChains, steps );
+}
+
+// Two dependent gathers: a = nxt[starts[i]]; b = nxt[a].
+__global__ void twoHopKernel( const int* __restrict__ nxt, const int* __restrict__ starts, int* __restrict__ outA,
+                              int* __restrict__ outB, int n )
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if ( i >= n )
+        return;
+    const int a = nxt[starts[i]];
+    outA[i] = a;
+    outB[i] = nxt[a];
+}
+
+void cudaTwoHopLaunch( const int* dNext, const int* dStarts, int* dA, int* dB, int n, cudaStream_t stream )
+{
+    const int block = 256;
+    twoHopKernel<<<( n + block - 1 ) / block, block, 0, stream>>>( dNext, dStarts, dA, dB, n );
+}
+
 void cudaRaycastLaunch( const float* dVerts, const rtcc::RayInput* dRays, rtcc::HitResult* dOut, int rayCount,
                         int triCount, cudaStream_t stream )
 {
