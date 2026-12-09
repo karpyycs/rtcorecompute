@@ -1,0 +1,6 @@
+engine,queries,points,K_directions,launch_ms,queries_per_sec,recall_at_1,mean_dist_ratio,notes
+cuda_brute_exact,65536,16384,0,2.50342,2.61785e+07,1.0,1.0,kernel events; distance scan
+rt_directional,65536,16384,8,8.585,7.63378e+06,0.958893,1.04899,executeSync wall (uploads included); recall vs CUDA exact
+rt_directional,65536,16384,16,15.9526,4.10817e+06,0.964401,1.04536,executeSync wall (uploads included); recall vs CUDA exact
+rt_directional,65536,16384,32,32.8518,1.9949e+06,0.966385,1.04365,executeSync wall (uploads included); recall vs CUDA exact
+rt_directional,65536,16384,64,58.4008,1.12218e+06,0.967636,1.04237,executeSync wall (uploads included); recall vs CUDA exact

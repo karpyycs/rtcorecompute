@@ -79,6 +79,37 @@ Round B, confirming launch-bound small-query behavior.
   returns first surface only; counting requires any-hit SM programs, moving
   the computation off RT hardware. Rejected on accounting grounds.
 
+## Round D — Exact NN via paraboloid lifting (failed on traversal cost)
+
+Tangent planes of the paraboloid encode the upper envelope exactly:
+1M-query demo at 4096 points is exact (0 mismatches vs CUDA/CPU brute force,
+max dist2 error 1.2e-4) but runs at 1094 ns/query vs CUDA brute-force
+9.8 ns/query (112x slower), and cost scales linearly with point count
+because every plane spans the full domain and the BVH cannot prune
+(262144 points ground to a halt: killed after 16 min at 100% GPU, temp 50C,
+no data fabricated - the run was terminated and is recorded here as a
+failure). Envelope geometry defeats BVH locality by construction.
+
+## Round D2 — Approximate NN via directional octahedra (dominated)
+
+Points as small octahedra, K evenly spaced planar rays per query, best exact
+distance among hits. Recall@1: 95.9% (K=8) to 96.8% (K=64), mean distance
+ratio 1.04 - but slower than exact CUDA brute force at every K
+(8.6 ms vs 2.5 ms at K=8, 65536 queries) and never exact. Directional
+sampling loses to distance-scan math on this hardware at these scales.
+Rejected; stored as results/nn2.csv evidence.
+
+## Round E — Multi-bit values stored in geometry (works, exact)
+
+22 bits per cell stored purely in vertex positions: 10 bits in apex-Y
+(recovered via hardware barycentric v; an x-position variant failed at
+x>=16384 from float32 world-space quantization - 93.5% mismatches before
+the redesign) + 12 bits in cell z-height (recovered via intersection t).
+All 1,000,000 cells decode exactly (max apex error 6e-8) at 733M probes/s
+launch rate. Array read is 8e9/s - the table wins as a table - but the
+primitive is verified: payloads can live in geometry and be recovered
+through hit attributes with zero side-table access during decode.
+
 ## Where the RT cores actually win (measured summary)
 
 1. **Geometric search replacing all-pairs scans**: 340x (point location) and

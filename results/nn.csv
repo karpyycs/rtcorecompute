@@ -1,0 +1,4 @@
+engine,queries,points,upload_ms,kernel_or_launch_ms,total_ms,queries_per_sec,mismatches,notes
+rt_paraboloid,65536,4096,0.2738,71.7032,68.088,913990,0,launch-only rate; 1 ray/query; exact vs brute subset
+cuda_brute_subset,65536,4096,0.0474,0.639232,0.686632,1.02523e+08,0,distance scan per query (SMs)
+cpu_brute_subset,1024,4096,0,3.2956,3.2956,310717,0,single-thread scan
