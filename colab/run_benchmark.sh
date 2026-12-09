@@ -31,7 +31,9 @@ echo "=== build (rtpeak_demo + rtcc_test only; Vulkan/DXR apps are Windows-only)
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --target rtpeak_demo rtcc_test -j"$(nproc)"
 
-cd build/Release
+BIN_DIR=build
+if [ -f build/Release/rtpeak_demo ]; then BIN_DIR=build/Release; fi
+cd "$BIN_DIR"
 echo "=== correctness test ==="
 ./rtcc_test | tail -1
 
@@ -50,5 +52,5 @@ echo "=== optional: DMM + clusters (OptiX) ==="
 ./rtpeak_demo dmmsat 4096 65536 16 1 5 3 || true
 ./rtpeak_demo clusat 87040 65536 3 1 85 || true
 
-echo "=== done. CSVs are in build/Release/results/ ==="
+echo "=== done. CSVs are in $BIN_DIR/results/ ==="
 ls -la results/ || true
