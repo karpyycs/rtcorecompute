@@ -143,6 +143,37 @@ int main()
         std::printf( "SER twobounce: %.3fms (%.0f q/s) mismatches=%zu\n", serPerLaunch, nQ / ( serPerLaunch / 1000.0 ), serMism );
         std::fflush( stdout );
 
+        // SER-pre variant: hint reorder before first trace (flags minimal|twobounce|reorderPre)
+        double serPrePerLaunch = 0.0;
+        std::vector<MinimalResult> serPreOut( nQ );
+        {
+            for ( int w = 0; w < 2; ++w ) eng.launchBatch( scene.handle(), nQ, stream, 1u | 512u | 64u );
+            checkCuda( cudaStreamSynchronize( stream ), "sync" );
+            cudaEvent_t e0 = nullptr, e1 = nullptr;
+            checkCuda( cudaEventCreate( &e0 ), "event" );
+            checkCuda( cudaEventCreate( &e1 ), "event" );
+            const int reps = 5;
+            checkCuda( cudaEventRecord( e0, stream ), "record" );
+            for ( int i = 0; i < reps; ++i ) eng.launchBatch( scene.handle(), nQ, stream, 1u | 512u | 64u );
+            checkCuda( cudaEventRecord( e1, stream ), "record" );
+            checkCuda( cudaEventSynchronize( e1 ), "sync" );
+            float ms = 0.f;
+            checkCuda( cudaEventElapsedTime( &ms, e0, e1 ), "elapsed" );
+            cudaEventDestroy( e0 ); cudaEventDestroy( e1 );
+            serPrePerLaunch = ms / reps;
+            eng.downloadMinimalSync( serPreOut.data(), nQ );
+        }
+        std::size_t serPreMism = 0;
+        for ( std::size_t i = 0; i < nQ; ++i )
+        {
+            const int id1 = nxt[starts[i]];
+            const int id2 = nxt[id1];
+            if ( !serPreOut[i].hit || static_cast<int>( serPreOut[i].instanceId ) != id1 || static_cast<int>( serPreOut[i].primId ) != id2 )
+                ++serPreMism;
+        }
+        std::printf( "SER-pre twobounce: %.3fms (%.0f q/s) mismatches=%zu\n", serPrePerLaunch, nQ / ( serPrePerLaunch / 1000.0 ), serPreMism );
+        std::fflush( stdout );
+
         std::size_t tbMism = 0;
         for ( std::size_t i = 0; i < nQ; ++i )
         {

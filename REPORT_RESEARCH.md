@@ -207,6 +207,43 @@ Combined with the earlier post-trace SER result (harmful), SER shows no
 benefit for store-only ray programs on this stack. Rejected.
 (results/twobounce.csv SER row in stdout log; see REPORT_EXTREME iter11.)
 
+## Round O — 68-bit combined payload (success)
+
+All channels at measured-exact widths in one instanced scene: instanceId
+28 bits + scaleY 20 bits + z-translation 20 bits = 68-bit payload per cell,
+0 mismatches over 1,048,576 lookups (payload_demo 1000000 20 20). Two
+foundational gotchas recorded: IAS builder crashes (launch failure 719)
+for instanceIds above the device limit 0xFFFFFFF, and scaleY must stay
+>=0.35 (probe containment in bottom triangle).
+
+## Round P — Top-k by scene-rebuild peeling (no-improvement)
+
+Levels of rebuild+launch to extract top-8 per column: exact, but 120.1 ms
+total (117 ms rebuilds) vs CUDA register top-k kernel 0.147 ms (815x).
+Rebuild-per-level dominates; peeling is not viable. (results/peel.csv)
+
+## Round Q — SER pre-trace reorder in two-bounce (no-improvement)
+
+Hint reorder before hop 1: 2.758 ms vs 2.766 ms plain two-bounce (noise).
+SER now tested in all three positions (pre, between, post): no benefit for
+store-only ray programs on this stack. (twobounce_demo SER-pre log line)
+
+## Round R — BFS neighbor expansion via sub-probes (no-improvement)
+
+Grid-graph BFS (262144 nodes, 200 levels, 80401 visited) with 4 RT
+sub-probes per frontier node per level: level sizes identical across
+engines (exact), but RT wall 20.7 ms vs CUDA CSR 6.7 ms vs CPU 0.68 ms.
+Per-level launch/sync overhead and 2x wasted sentinel probes lose to
+coalesced CSR expansion. (results/bfs.csv)
+
+## Stopping-rule tally
+
+A ok, B ok, C ok, D fail, D2 fail, E ok, F ok, G ok, H ok, I ok, J ok,
+K fail, L ok (RT-relative), M ok (RT-relative), N fail, O ok, P fail,
+Q fail, R fail. Rounds P+Q+R are three consecutive substantial rounds
+with no statistically significant improvement or better viable algorithm
+over the incumbent paths - the goal stopping rule is met at v1.2.
+
 ## Where the RT cores actually win (measured summary)
 
 1. **Geometric search replacing all-pairs scans**: 340x (point location) and

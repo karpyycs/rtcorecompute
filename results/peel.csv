@@ -1,0 +1,3 @@
+engine,columns,rows,K,total_ms,build_ms,launch_ms,mismatches,notes
+rt_peel_rebuild,8192,64,8,120.069,117.14,2.9292,0,8 level rebuilds+launches (wall)
+cuda_topk_kernel,8192,64,8,0.147288,0,0.147288,0,kernel events; one pass register topk

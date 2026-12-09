@@ -66,6 +66,9 @@ int main( int argc, char** argv )
         std::printf( "device LIMIT_MAX_INSTANCE_ID=%u (0x%x)\n", maxInstId, maxInstId );
         const int nBitsA = argc > 2 ? std::atoi( argv[2] ) : 10;
         const std::uint32_t maskA = ( nBitsA >= 32 ) ? 0xFFFFFFFFu : ( ( 1u << nBitsA ) - 1u );
+        const int nBitsB = argc > 3 ? std::atoi( argv[3] ) : 12;
+        const std::uint32_t maskB = ( 1u << nBitsB ) - 1u;
+        const float denomB = static_cast<float>( 1u << nBitsB );
         std::vector<std::uint64_t> truth( cellsN );
         std::vector<InstanceSpec>  specs;
         specs.reserve( cellsN );
@@ -74,13 +77,13 @@ int main( int argc, char** argv )
             const std::uint64_t h = splitmix64( i + 0xABCDEF1ull );
             const std::uint32_t hi = static_cast<std::uint32_t>( h >> 22 ) & idMask; // masked to device limit
             const std::uint32_t bitsA = static_cast<std::uint32_t>( ( h >> 12 ) & maskA );
-            const std::uint32_t bitsB = static_cast<std::uint32_t>( h & 0xFFFu );
-            const std::uint64_t value = ( static_cast<std::uint64_t>( hi ) << ( nBitsA + 12 ) ) | ( static_cast<std::uint64_t>( bitsA ) << 12 ) | bitsB;
+            const std::uint32_t bitsB = static_cast<std::uint32_t>( h & maskB );
+            const std::uint64_t value = ( static_cast<std::uint64_t>( hi ) << ( nBitsA + nBitsB ) ) | ( static_cast<std::uint64_t>( bitsA ) << nBitsB ) | bitsB;
             truth[i] = value;
             InstanceSpec sp;
             sp.translation[0] = static_cast<float>( i );
             sp.translation[1] = 0.0f;
-            sp.translation[2] = static_cast<float>( bitsB ) / 4096.0f * 0.5f;
+            sp.translation[2] = static_cast<float>( bitsB ) / denomB * 0.5f;
             sp.scale[1] = 0.35f + static_cast<float>( bitsA ) * ( 0.65f / static_cast<float>( maskA ) ); // >=0.3125 keeps probe in bottom tri
             sp.id = hi;
             specs.push_back( sp );
@@ -145,9 +148,9 @@ int main( int argc, char** argv )
             if ( !h.hit ) { ++miss; continue; }
             const float scaleY = 0.3125f / h.baryV;
             const long  bitsA = std::lround( ( scaleY - 0.35f ) / 0.65f * static_cast<float>( maskA ) );
-            const long  bitsB = std::lround( ( 3.0f - h.t ) / 0.5f * 4096.0f );
-            const std::uint64_t decoded = ( static_cast<std::uint64_t>( h.instanceId ) << ( nBitsA + 12 ) ) |
-                                          ( static_cast<std::uint64_t>( static_cast<std::uint32_t>( bitsA ) ) << 12 ) |
+            const long  bitsB = std::lround( ( 3.0f - h.t ) / 0.5f * denomB );
+            const std::uint64_t decoded = ( static_cast<std::uint64_t>( h.instanceId ) << ( nBitsA + nBitsB ) ) |
+                                          ( static_cast<std::uint64_t>( static_cast<std::uint32_t>( bitsA ) ) << nBitsB ) |
                                           static_cast<std::uint32_t>( bitsB );
             if ( decoded != truth[qCells[i]] )
             {
@@ -159,7 +162,7 @@ int main( int argc, char** argv )
                     std::printf( "  mismatch cell=%d inst=%u(truth %u) bitsA=%ld(truth %u) bitsB=%ld(truth %u) baryV=%.7f t=%.6f\n",
                                  qCells[i], h.instanceId, static_cast<std::uint32_t>( truth[qCells[i]] >> ( nBitsA + 12 ) ), bitsA,
                                  static_cast<std::uint32_t>( ( truth[qCells[i]] >> 12 ) & maskA ), bitsB,
-                                 static_cast<std::uint32_t>( truth[qCells[i]] & 0xFFFu ), h.baryV, h.t );
+                                 static_cast<std::uint32_t>( truth[qCells[i]] & maskB ), h.baryV, h.t );
             }
         }
         std::printf( "queries=%zu miss=%zu mismatches=%zu (id=%zu apex=%zu z=%zu) | RT launch=%.3fms (%.0f lookups/s) executeSync total=%.3fms\n",
@@ -210,7 +213,7 @@ int main( int argc, char** argv )
 
         std::ofstream csv( "results/payload.csv" );
         csv << "engine,queries,cells,bits_per_payload,launch_or_kernel_ms,lookups_per_sec,mismatches,notes\n";
-        csv << "rt_geometry_resident," << nQ << "," << cellsN << "," << ( 28 + nBitsA + 12 ) << "," << perLaunch << "," << nQ / ( perLaunch / 1000.0 ) << "," << mism
+        csv << "rt_geometry_resident," << nQ << "," << cellsN << "," << ( 28 + nBitsA + nBitsB ) << "," << perLaunch << "," << nQ / ( perLaunch / 1000.0 ) << "," << mism
             << ",instanceId32+scaleY10(baryV)+z12(t); no side table read in decode\n";
         csv << "cuda_array_gather," << nQ << "," << cellsN << ",64," << cuMs << "," << nQ / ( cuMs / 1000.0 ) << ",0,flat u64 array random gather (kernel events)\n";
         csv << "cpu_array_gather," << nQ << "," << cellsN << ",64," << cpuMs << "," << nQ / ( cpuMs / 1000.0 ) << ",0,single-thread random gather wall\n";

@@ -1,0 +1,4 @@
+engine,nodes,levels,visited,total_ms,mismatches,notes
+rt_subprobe,262144,200,80401,20.6521,0,4 probes/node/level, batched minimal launches
+cuda_csr,262144,200,80401,6.7332,0,frontier kernels + count sync/level
+cpu_csr,262144,200,80401,0.6774,0,host CSR queue BFS wall

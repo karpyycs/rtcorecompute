@@ -121,6 +121,36 @@ void cudaTwoHopLaunch( const int* dNext, const int* dStarts, int* dA, int* dB, i
     twoHopKernel<<<( n + block - 1 ) / block, block, 0, stream>>>( dNext, dStarts, dA, dB, n );
 }
 
+// One BFS level over CSR: expand frontierIn nodes, mark unvisited neighbors
+// into frontierOut (atomic counter at outCount[0]).
+__global__ void bfsLevelKernel( const int* __restrict__ offsets, const int* __restrict__ neighbors,
+                                const int* __restrict__ frontierIn, int frontierSize, int* __restrict__ visited,
+                                int* __restrict__ frontierOut, int* __restrict__ outCount )
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if ( i >= frontierSize )
+        return;
+    const int node = frontierIn[i];
+    for ( int e = offsets[node]; e < offsets[node + 1]; ++e )
+    {
+        const int nb = neighbors[e];
+        if ( atomicExch( &visited[nb], 1 ) == 0 )
+        {
+            const int pos = atomicAdd( outCount, 1 );
+            frontierOut[pos] = nb;
+        }
+    }
+}
+
+void cudaBfsLevelLaunch( const int* dOffsets, const int* dNeighbors, const int* dFrontierIn, int frontierSize,
+                         int* dVisited, int* dFrontierOut, int* dOutCount, cudaStream_t stream )
+{
+    cudaMemsetAsync( dOutCount, 0, sizeof( int ), stream );
+    const int block = 256;
+    bfsLevelKernel<<<( frontierSize + block - 1 ) / block, block, 0, stream>>>(
+        dOffsets, dNeighbors, dFrontierIn, frontierSize, dVisited, dFrontierOut, dOutCount );
+}
+
 void cudaRaycastLaunch( const float* dVerts, const rtcc::RayInput* dRays, rtcc::HitResult* dOut, int rayCount,
                         int triCount, cudaStream_t stream )
 {

@@ -1,4 +1,4 @@
 engine,queries,traces_per_query,ms_per_query_batch,queries_per_sec,mismatches,notes
-rt_twobounce_onelaunch,1048576,2,2.90586,3.60849e+08,0,device-side dependent second trace
-rt_two_sequential_launches,1048576,2,14.4537,7.25472e+07,0,host round-trip between hops (wall)
-cuda_two_gathers,1048576,2,0.468576,2.23779e+09,0,kernel events; dependent loads
+rt_twobounce_onelaunch,1048576,2,2.76582,3.79119e+08,0,device-side dependent second trace
+rt_two_sequential_launches,1048576,2,14.4369,7.26317e+07,0,host round-trip between hops (wall)
+cuda_two_gathers,1048576,2,0.459232,2.28333e+09,0,kernel events; dependent loads
