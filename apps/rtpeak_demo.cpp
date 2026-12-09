@@ -257,6 +257,73 @@ ClusterScene buildClusterSatScene( rtcc::RTContext& ctx, std::size_t numClusters
                  numClusters, trisPerCluster, totalTris, scene.clusterBytes, scene.gasBytes, scene.buildWallMs );
     return scene;
 }
+struct BoxScene
+{
+    OptixTraversableHandle gas = 0;
+    std::vector<rtcc::RTBuffer> keep;
+    std::size_t gasBytes = 0;
+    double buildWallMs = 0.0;
+};
+
+// Custom-AABB saturation scene: numPrim AABBs [0,100]x[0,100]x[z_i,z_i+0.005]
+// stacked in z. Every AABB intersects the miss ray, so the (empty)
+// intersection program is invoked exactly numPrim times per trace.
+BoxScene buildBoxScene( rtcc::RTContext& ctx, std::size_t numPrim )
+{
+    const auto t0 = std::chrono::steady_clock::now();
+    const CUstream stream = ctx.stream();
+    BoxScene scene;
+    auto keepBuf = [&]( std::size_t bytes, const void* host ) {
+        rtcc::RTBuffer b;
+        b.ensureCapacity( bytes ? bytes : 1 );
+        if ( bytes && host ) b.uploadSync( host, bytes );
+        CUdeviceptr p = reinterpret_cast<CUdeviceptr>( b.data() );
+        scene.keep.push_back( std::move( b ) );
+        return p;
+    };
+
+    std::vector<OptixAabb> aabbs( numPrim );
+    for ( std::size_t i = 0; i < numPrim; ++i )
+    {
+        const float z = -0.01f * static_cast<float>( i );
+        aabbs[i] = { 0.f, 0.f, z, 100.f, 100.f, z + 0.005f };
+    }
+    const CUdeviceptr aabbPtr = keepBuf( aabbs.size() * sizeof( OptixAabb ), aabbs.data() );
+    CUdeviceptr aabbArr[1] = { aabbPtr };
+    unsigned int primFlags = OPTIX_GEOMETRY_FLAG_NONE;
+
+    OptixBuildInput input{};
+    input.type                             = OPTIX_BUILD_INPUT_TYPE_CUSTOM_PRIMITIVES;
+    input.customPrimitiveArray.aabbBuffers = aabbArr;
+    input.customPrimitiveArray.numPrimitives = static_cast<unsigned int>( numPrim );
+    input.customPrimitiveArray.strideInBytes = 0;
+    input.customPrimitiveArray.flags         = &primFlags;
+    input.customPrimitiveArray.numSbtRecords = 1;
+    input.customPrimitiveArray.sbtIndexOffsetBuffer = 0;
+    input.customPrimitiveArray.sbtIndexOffsetSizeInBytes = 0;
+    input.customPrimitiveArray.sbtIndexOffsetStrideInBytes = 0;
+    input.customPrimitiveArray.primitiveIndexOffset = 0;
+
+    OptixAccelBuildOptions opts{};
+    opts.operation  = OPTIX_BUILD_OPERATION_BUILD;
+    opts.buildFlags = OPTIX_BUILD_FLAG_NONE;
+    OptixAccelBufferSizes sizes{};
+    rtcc::checkOptix( optixAccelComputeMemoryUsage( ctx.optixContext(), &opts, &input, 1, &sizes ), "box GAS sizes" );
+    const CUdeviceptr outPtr = keepBuf( sizes.outputSizeInBytes, nullptr );
+    scene.gasBytes = sizes.outputSizeInBytes;
+    rtcc::RTBuffer temp;
+    temp.ensureCapacity( sizes.tempSizeInBytes ? sizes.tempSizeInBytes : 1 );
+    OptixTraversableHandle handle = 0;
+    rtcc::checkOptix( optixAccelBuild( ctx.optixContext(), stream, &opts, &input, 1,
+                                       reinterpret_cast<CUdeviceptr>( temp.data() ), temp.capacity(),
+                                       outPtr, sizes.outputSizeInBytes, &handle, nullptr, 0 ),
+                      "box GAS build" );
+    rtcc::checkCuda( cudaStreamSynchronize( stream ), "box GAS build sync" );
+    scene.gas = handle;
+    scene.buildWallMs = wallMs( t0 );
+    std::printf( "[box] custom AABBs=%zu GAS=%zuB build=%.1fms\n", numPrim, scene.gasBytes, scene.buildWallMs );
+    return scene;
+}
 } // namespace
 
 int main( int argc, char** argv )
@@ -271,6 +338,7 @@ int main( int argc, char** argv )
         const long long reps        = argc > 5 ? std::atoll( argv[5] ) : 3;
         const bool hitOrigin = ( sceneName == "hitcheck" || sceneName == "dmmhit" || sceneName == "cluhit" );
         const bool isCluster = ( sceneName == "clusat" || sceneName == "cluhit" );
+        const bool isBox = ( sceneName == "boxsat" || sceneName == "boxcount" );
         const long long trisPerCluster = argc > 6 ? std::atoll( argv[6] ) : 85;
         const bool isDMM     = ( sceneName == "dmmsat" || sceneName == "dmmhit" );
         const int  dmmLevel  = argc > 6 ? std::atoi( argv[6] ) : 5;
@@ -282,11 +350,25 @@ int main( int argc, char** argv )
         {
             if ( isCluster )
                 pipe.setAllowClusteredGeometry( true );
+            if ( isBox )
+            {
+                pipe.setCustomIntersectionEntry( "__intersection__is" );
+                pipe.setPrimitiveTypeFlags( OPTIX_PRIMITIVE_TYPE_FLAGS_CUSTOM );
+            }
             if ( isDMM )
                 pipe.setPrimitiveTypeFlags( OPTIX_PRIMITIVE_TYPE_FLAGS_TRIANGLE |
                                             OPTIX_PRIMITIVE_TYPE_FLAGS_DISPLACED_MICROMESH_TRIANGLE );
             const char* satEnv = std::getenv( "RTCC_SAT" );
-            if ( isDMM || isCluster )
+            if ( isBox )
+            {
+                char exePath[MAX_PATH] = {};
+                GetModuleFileNameA( nullptr, exePath, MAX_PATH );
+                std::string satPath( exePath );
+                satPath = satPath.substr( 0, satPath.find_last_of( "\\/" ) + 1 ) + "rtcc_satcust.ptx";
+                std::printf( "module: custom-prim saturation PTX (%s, payloads=1)\n", satPath.c_str() );
+                pipe.loadModule( ctx, satPath, 1 );
+            }
+            else if ( isDMM || isCluster )
             {
                 // DMM/cluster pipelines reject optixTraverse: use the trace-only lean module.
                 char exePath[MAX_PATH] = {};
@@ -315,10 +397,18 @@ int main( int argc, char** argv )
         RTScene scene;
 
         ClusterScene clusterScene;
+        BoxScene boxScene;
+        rtcc::RTBuffer boxCounter;
         OptixTraversableHandle launchHandleOverride = 0;
         std::size_t numClustersActual = 0;
         long long triPerRay = 0;
-        if ( isCluster )
+        if ( isBox )
+        {
+            boxScene = buildBoxScene( ctx, static_cast<std::size_t>( nTriArg ) );
+            launchHandleOverride = boxScene.gas;
+            triPerRay = nTriArg;
+        }
+        else if ( isCluster )
         {
             numClustersActual = static_cast<std::size_t>( nTriArg / trisPerCluster );
             if ( numClustersActual == 0 ) numClustersActual = 1;
@@ -408,9 +498,9 @@ int main( int argc, char** argv )
         chk( cudaDeviceGetAttribute( &maxClockKHz, cudaDevAttrClockRate, 0 ), "clockattr" );
         std::printf( "device: %s SMs=%d maxClockMHz=%d | scene=%s tris=%lld GAS=%zuB build=%.1fms threads=%lld loops=%lld reps=%lld\n",
                      prop.name, prop.multiProcessorCount, maxClockKHz / 1000, sceneName.c_str(),
-                     isCluster ? triPerRay : static_cast<long long>( scene.triangleCount() ),
-                     isCluster ? clusterScene.gasBytes : scene.gasBytes(),
-                     isCluster ? clusterScene.buildWallMs : scene.buildMs(),
+                     ( isCluster || isBox ) ? triPerRay : static_cast<long long>( scene.triangleCount() ),
+                     isCluster ? clusterScene.gasBytes : ( isBox ? boxScene.gasBytes : scene.gasBytes() ),
+                     isCluster ? clusterScene.buildWallMs : ( isBox ? boxScene.buildWallMs : scene.buildMs() ),
                      threads, loops, reps );
         std::fflush( stdout );
 
@@ -426,6 +516,17 @@ int main( int argc, char** argv )
                      ( sceneName == "trisatrand" ? kFlagSatRandomOrigin : 0u ) |
                      ( sceneName == "trisatident" ? kFlagSatIdentOrigin : 0u );
         p.reserved = static_cast<std::uint32_t>( loops );
+        if ( isBox )
+        {
+            const unsigned int zero = 0;
+            boxCounter.ensureCapacity( sizeof( unsigned int ) );
+            boxCounter.uploadSync( &zero, sizeof( zero ) );
+            if ( sceneName == "boxcount" )
+            {
+                p.rays  = reinterpret_cast<const RayInput*>( boxCounter.data() );
+                p.flags |= kFlagCountCandidates;
+            }
+        }
         if ( const char* sf = std::getenv( "RTCC_SATFLAGS" ) )
             p.flags |= static_cast<std::uint32_t>( std::atoi( sf ) );
 
@@ -474,11 +575,25 @@ int main( int argc, char** argv )
 
         std::printf( "timed: %.3f ms total (%.3f ms/rep) | %.4g rays/s | %.4g tri-tests/s\n",
                      totalMs, msPerRep, raysPerS, triTestsPerS );
+        if ( isBox )
+            std::printf( "BOX: exact candidates/ray=%lld candidates/s=%.4g (triTestsPerS column = candidates/s)\n", triPerRay, triTestsPerS );
         if ( isDMM )
             std::printf( "DMM: level=%d format=%u micro/base=%d | nominal micro-tests/s if ALL micro-tris tested = %.4g (base-tri tests/s above = %.4g)\n",
                          dmmLevel, dmmFormat, 1 << ( 2 * dmmLevel ), microNominalPerS, triTestsPerS );
         std::printf( "clock: avg %.0f MHz (n=%zu) power %.1f W temp %.0f C | tri/SM/clock=%.3f (%.1f%% of 4/clk Ada spec) | tri-TF@46flops=%.3f | NVIDIA592 peak@clock=%.2f TFLOPS\n",
                      avgMHz, sampler.smMHz.size(), avgMW / 1000.0, avgTemp, triPerSmClock, fracTriPeak * 100.0, triTF46, nvidiaPeakAtClock );
+        bool boxCountOk = true;
+        if ( sceneName == "boxcount" )
+        {
+            unsigned int cnt = 0;
+            checkCuda( cudaMemcpy( &cnt, boxCounter.data(), sizeof( cnt ), cudaMemcpyDeviceToHost ), "counter copy" );
+            const unsigned long long expected = static_cast<unsigned long long>( 2 + reps ) *
+                static_cast<unsigned long long>( threads ) * static_cast<unsigned long long>( loops ) *
+                static_cast<unsigned long long>( nTriArg );
+            boxCountOk = ( cnt == expected );
+            std::printf( "BOXCOUNT: counter=%u expected=%llu (2 warmup + %lld reps launches, exact candidates) -> %s\n",
+                         cnt, expected, reps, boxCountOk ? "PASS" : "FAIL" );
+        }
         if ( mism > 0 )
         {
             std::printf( "validation detail (first mismatches):" );
@@ -491,22 +606,27 @@ int main( int argc, char** argv )
                      mism, threads, expectMiss, mism == 0 ? "PASS" : "FAIL" );
         std::fflush( stdout );
 
+        char boxNote[128] = "";
+        if ( isBox )
+            std::snprintf( boxNote, sizeof( boxNote ), "customAABB exact candidates/ray=%lld counterValidated=%d", triPerRay, sceneName == "boxcount" ? 1 : 0 );
         char clusterNote[128] = "";
         if ( isCluster )
             std::snprintf( clusterNote, sizeof( clusterNote ), "cluster K=%lld C=%zu GASfromClusters; triTestsPerS=exact-if-all-clusters-visited", trisPerCluster, numClustersActual );
         char notesBuf[512];
         std::snprintf( notesBuf, sizeof( notesBuf ), "event timing; NVML clock avg; loops/thread in-launch; %s microNominalPerS=%.6g (DMM level=%d fmt=%u; triTestsPerS col = base-tri tests/s for DMM); %s",
                        isDMM ? "DMM;" : "-", microNominalPerS, dmmLevel, dmmFormat, clusterNote );
+        char notesFull[640];
+        std::snprintf( notesFull, sizeof( notesFull ), "%s; %s", notesBuf, boxNote );
         const bool fresh = !std::ifstream( "results/rtpeak.csv" ).good();
         std::ofstream csv( "results/rtpeak.csv", std::ios::app );
         if ( fresh )
             csv << "scene,nTri,threads,loops,reps,totalMs,msPerRep,raysPerS,triTestsPerS,avgSmMHz,avgPowerW,avgTempC,triPerSmClock,fracOf4PerClockPeak,triTF_at46flops,nvidia592PeakTF_atClock,mismatches,notes\n";
-        csv << sceneName << "," << ( isCluster ? triPerRay : static_cast<long long>( scene.triangleCount() ) ) << "," << threads << "," << loops << "," << reps << ","
+        csv << sceneName << "," << ( ( isCluster || isBox ) ? triPerRay : static_cast<long long>( scene.triangleCount() ) ) << "," << threads << "," << loops << "," << reps << ","
             << totalMs << "," << msPerRep << "," << raysPerS << "," << triTestsPerS << "," << avgMHz << ","
             << avgMW / 1000.0 << "," << avgTemp << "," << triPerSmClock << "," << fracTriPeak << "," << triTF46 << ","
-            << nvidiaPeakAtClock << "," << mism << "," << notesBuf << "\n";
+            << nvidiaPeakAtClock << "," << mism << "," << notesFull << "\n";
 
-        return mism == 0 ? 0 : 1;
+        return ( mism == 0 && boxCountOk ) ? 0 : 1;
     }
     catch ( const std::exception& e )
     {

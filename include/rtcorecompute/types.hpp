@@ -117,6 +117,9 @@ constexpr std::uint32_t kFlagSatHitObject  = 1u << 16;
 // Bit 17: saturation traces cull front-facing triangles (diagnostic for
 // tri-math vs fetch/traversal cost; raygen_sat1.cu only).
 constexpr std::uint32_t kFlagSatCullFront  = 1u << 17;
+// Bit 18: intersection program atomically increments *(unsigned*)params.rays
+// per candidate (raygen_satcust.cu counting validation mode only).
+constexpr std::uint32_t kFlagCountCandidates = 1u << 18;
 // Bit 2: hit-object trace (DISABLE_CLOSESTHIT, no payload round-trip;
 // closest-hit program bound in pipeline but skipped by this path).
 constexpr std::uint32_t kFlagHitObject = 1u << 2;

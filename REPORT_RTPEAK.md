@@ -190,6 +190,33 @@ ceiling from below; clustered supply gives no advantage over the ordinary
 BVH on this stack. All three supply paths measured (plain BVH, DMM,
 clusters, plus concurrency) converge to the same ~0.72-0.74
 tri-tests/clock/SM exact-count ceiling through OptiX on this GPU.
+## Exact-count box candidates (custom AABBs) — same ceiling
+
+Custom-primitive GAS of M AABBs [0,100]x[0,100]x[z_i,z_i+0.005] stacked in z,
+with an empty intersection program (reports nothing). Every AABB intersects
+the miss ray, so the intersection program is invoked exactly M times per
+trace — provable by construction and proven in hardware: with
+kFlagCountCandidates the intersection program atomically increments a global
+counter, and `boxcount` runs reproduce threads x loops x M x launches
+exactly (e.g. 4096 x 4 x 64 x 3 = 3,145,728, PASS).
+
+Saturation (empty intersection program, no counting overhead):
+
+| AABBs/ray | Candidates/s | /SM/clock |
+|---|---|---|
+| 1024 | 48.7e9 | 0.704 |
+| 16384 | 45.3e9 | 0.656 |
+| 262144 | 40.2e9 | 0.582 |
+
+Box candidates (hardware AABB test + intersection dispatch + amortized
+internal-node tests) cost the same per performed test as triangle tests.
+Combined with the concurrency probe (shared pipeline, no summation), the
+total performed-test rate through OptiX on this GPU is capped at
+~51 G steps/s (0.74/SM/clock) regardless of test mix. At the stated
+flops/test (46 triangle / 17 box), the maximum extracted figure is the
+all-triangle exact count: 2.35 TFLOPS tri-only (~3.4 TFLOPS including
+modeled internal box tests in the same workload; 7.6 TFLOPS under NVIDIA
+592/SM/clock normalization at the delivered fraction).
 ## Revised conclusion
 
 Displacement micro-meshes do not raise the extracted intersection rate:
@@ -204,8 +231,9 @@ delivered tri fraction it is 7.6 TFLOPS. The literal 35 TFLOPS rating
 (24 x 592 x 2460 MHz) is a unit-peak software-equivalence figure requiring
 4 tri-tests/clock/SM sustained through the triangle-supply path; neither
 memory-resident BVHs nor DMMs on this GPU/driver deliver that through
-OptiX. With displacement micro-meshes and clustered geometry both measured at or
-below the plain-BVH exact-count ceiling, every OptiX triangle-supply path
+OptiX. With displacement micro-meshes, clustered geometry, and exact-count
+custom-AABB box candidates all measured at or below the plain-BVH
+ceiling, every OptiX performed-work path
 available on this GPU/driver converges to ~51 G tri-tests/s sustained
 (RT-pipeline-bound, SMs starved). The 35 TFLOPS unit-peak rating is not
 reachable through these APIs on this hardware; the figures above are the

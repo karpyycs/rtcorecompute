@@ -134,8 +134,8 @@ void RTPipeline::build( RTContext& ctx )
     descs[2].hitgroup.entryFunctionNameCH     = "__closesthit__ch";
     descs[2].hitgroup.moduleAH                = nullptr;
     descs[2].hitgroup.entryFunctionNameAH     = nullptr;
-    descs[2].hitgroup.moduleIS                = nullptr;
-    descs[2].hitgroup.entryFunctionNameIS     = nullptr;
+    descs[2].hitgroup.moduleIS                = customISEntry_ ? module_ : nullptr;
+    descs[2].hitgroup.entryFunctionNameIS     = customISEntry_;
 
     OptixProgramGroupOptions gopts{};
     char   log[16384];

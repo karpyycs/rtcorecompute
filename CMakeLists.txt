@@ -103,6 +103,25 @@ add_custom_command(
   VERBATIM)
 add_custom_target(rtcc_satdmm_ptx ALL DEPENDS ${RTCC_SATDMM_PTX})
 
+set(RTCC_SATCUST_PTX_RAW ${CMAKE_BINARY_DIR}/rtcc_satcust_raw.ptx)
+set(RTCC_SATCUST_PTX ${CMAKE_BINARY_DIR}/rtcc_satcust.ptx)
+add_custom_command(
+  OUTPUT ${RTCC_SATCUST_PTX}
+  COMMAND ${RTCC_NVCC} -ptx -arch=compute_89 -O3 -std=c++17
+          -I${CMAKE_CURRENT_SOURCE_DIR}/include
+          -I${OPTIX_INCLUDE_DIR}
+          -DNOMINMAX
+          ${CMAKE_CURRENT_SOURCE_DIR}/device/raygen_satcust.cu -o ${RTCC_SATCUST_PTX_RAW}
+  COMMAND ${CMAKE_COMMAND} -DINPUT=${RTCC_SATCUST_PTX_RAW} -DOUTPUT=${RTCC_SATCUST_PTX}
+          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/downgrade_ptx.cmake
+  DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/device/raygen_satcust.cu
+          ${CMAKE_CURRENT_SOURCE_DIR}/device/params.hpp
+          ${CMAKE_CURRENT_SOURCE_DIR}/include/rtcorecompute/types.hpp
+          ${CMAKE_CURRENT_SOURCE_DIR}/cmake/downgrade_ptx.cmake
+  COMMENT "Compiling raygen_satcust.cu to PTX (version downgraded to 8.8)"
+  VERBATIM)
+add_custom_target(rtcc_satcust_ptx ALL DEPENDS ${RTCC_SATCUST_PTX})
+
 # --- engine library ---
 add_library(rtcc STATIC
   src/context.cpp
@@ -160,13 +179,14 @@ if(RTCC_NVML_LIB)
   target_link_libraries(rtpeak_demo PRIVATE ${RTCC_NVML_LIB})
 endif()
 set_target_properties(rtpeak_demo PROPERTIES CUDA_ARCHITECTURES 89)
-add_dependencies(rtpeak_demo rtcc_ptx rtcc_sat_ptx rtcc_sat1_ptx rtcc_satdmm_ptx)
+add_dependencies(rtpeak_demo rtcc_ptx rtcc_sat_ptx rtcc_sat1_ptx rtcc_satdmm_ptx rtcc_satcust_ptx)
 add_custom_command(TARGET rtpeak_demo POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_if_different ${RTCC_PTX} $<TARGET_FILE_DIR:rtpeak_demo>/rtcc.ptx
   COMMAND ${CMAKE_COMMAND} -E copy_if_different ${RTCC_SAT_PTX} $<TARGET_FILE_DIR:rtpeak_demo>/rtcc_sat.ptx
   COMMAND ${CMAKE_COMMAND} -E copy_if_different ${RTCC_SAT1_PTX} $<TARGET_FILE_DIR:rtpeak_demo>/rtcc_sat1.ptx
   COMMAND ${CMAKE_COMMAND} -E copy_if_different ${RTCC_SATDMM_PTX} $<TARGET_FILE_DIR:rtpeak_demo>/rtcc_satdmm.ptx
-  COMMENT "Copying rtcc.ptx/rtcc_sat.ptx/rtcc_sat1.ptx/rtcc_satdmm.ptx next to rtpeak_demo")
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different ${RTCC_SATCUST_PTX} $<TARGET_FILE_DIR:rtpeak_demo>/rtcc_satcust.ptx
+  COMMENT "Copying rtcc.ptx/rtcc_sat.ptx/rtcc_sat1.ptx/rtcc_satdmm.ptx/rtcc_satcust.ptx next to rtpeak_demo")
 
 # --- Research apps (RT-as-computation experiments) ---
 foreach(app pointloc_demo extremum_demo nn_demo encoding_demo nn2_demo payload_demo pointpayload_demo pointfield_demo chase_demo twobounce_demo chase2_demo peelk_demo bfs_demo)
